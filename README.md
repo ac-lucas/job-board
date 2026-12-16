@@ -36,7 +36,7 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
 
 - `./jobs run`: collect now. `--only linkedin indeed` runs just those, `--no-sync` leaves Firebase alone
 - `./jobs refresh`: apply changes to `preferences.yaml` without collecting.
-- `./jobs rate`: for AI recommended. Prints the jobs Claude hasn't rated, with instructions. `./jobs rate ratings.json` saves its ratings. In Claude Code, just ask it to rate the new jobs
+- `./jobs rate`: for AI recommended. Prints the jobs Claude hasn't rated, with instructions. `./jobs rate ratings.json` saves its ratings, and its corrections where a posting says something else than the job board: office days, years, location, pay. Corrections always win. In Claude Code, just ask it to rate the new jobs
 - `./jobs add https://company.com/careers`: work out a company's hiring system and add it to `companies.yaml`
 - `./jobs schedule --hour 7`: collect every day at that hour, or when the Mac next wakes. `--off` stops it
 - `./jobs email`: get an email when a run finds new jobs, sent from your Gmail to yourself. Needs a Google [app password](https://myaccount.google.com/apppasswords). `--sample` sends one now, `--off` stops it
@@ -60,6 +60,7 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
 - `collector/layoffs.py`: looks up new companies on Layoffs.fyi, once a month each
 - `collector/filters.py`: the hard filters
 - `collector/score.py`: the formula behind Recommended. The same posting always gets the same rating
+- `collector/facts.py`: corrections Claude made after reading a posting
 - `collector/ai.py`: ratings from Claude, on request, for AI recommended
 - `collector/match.py`: weighs fit with place and industry
 - `collector/digest.py`: the email with new jobs

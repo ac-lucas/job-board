@@ -20,7 +20,7 @@ const SOURCES = { greenhouse: 'Company site', lever: 'Company site', ashby: 'Com
 const TABS = { review: 'To review', saved: 'Saved', applied: 'Applied', hidden: 'Hidden', rejected: 'Filtered out' };
 const MODES = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'Onsite' };
 const TYPES = { fulltime: 'Full-time', parttime: 'Part-time', contract: 'Contract', temporary: 'Temporary', internship: 'Internship' };
-const KINDS = { title: 'Title', place: 'Location', mode: 'Work mode', salary: 'Salary', level: 'Level', type: 'Job type', age: 'Too old', words: 'Keywords', company: 'Blocked company', layoffs: 'Layoffs', startup: 'Startup', years: 'Experience', drugs: 'Drug test' };
+const KINDS = { title: 'Title', place: 'Location', mode: 'Work mode', salary: 'Salary', level: 'Level', type: 'Job type', age: 'Too old', words: 'Keywords', company: 'Blocked company', layoffs: 'Layoffs', startup: 'Startup', years: 'Experience', drugs: 'Drug test', read: 'Found by reading it' };
 
 let jobs = [];
 let triage = {};
@@ -51,6 +51,8 @@ function place(text, all) {
     .replace(/,\s*(?:United States|USA|US)$/, '').replace(/^(?:United States|USA|US)$/, 'US')).filter(Boolean))];
   return all ? cities.join('; ') : cities.length > 1 ? `${cities[0]} +${cities.length - 1}` : cities[0] ?? '';
 }
+// "Hybrid (3 days)". The question mark is for jobs only the job board calls remote.
+const modeOf = (job) => MODES[job.mode] && `${MODES[job.mode]}${job.days ? ` (${job.days} ${job.days === 1 ? 'day' : 'days'})` : job.unproven ? '?' : ''}`;
 const sourceNames = (job) => [...new Set(Object.keys(job.sources ?? {}).map((s) => SOURCES[s] ?? s))];
 const statusOf = (id) => triage[id]?.status ?? 'new';
 const tabOf = (id) => ({ new: 'review', seen: 'review' })[statusOf(id)] ?? statusOf(id);
@@ -167,7 +169,7 @@ function row(job) {
   return h('li', {}, h('a', { href: `#${job.id}`, class: `row${isNew(job) ? ' new' : ''}${statusOf(job.id) === 'seen' && tab === 'review' ? ' seen' : ''}`, 'data-id': job.id },
     RATINGS[$('sort').value] && h('span', { class: `score${outOfTen(rating ?? {}) >= 6 ? ' high' : ''}`, 'aria-label': rating?.match == null ? 'Not rated' : `Match ${outOfTen(rating)} out of 10` }, outOfTen(rating ?? {}) ?? '–'),
     h('span', { class: 'what' }, h('span', { class: 'title' }, h('span', {}, job.title)), h('span', { class: 'company' }, job.company)),
-    h('span', { class: 'where' }, [MODES[job.mode], place(job.location)].filter(Boolean).join(', ')),
+    h('span', { class: 'where' }, [modeOf(job), place(job.location)].filter(Boolean).join(', ')),
     h('span', { class: 'pay' }, pay(job)),
     h('span', { class: 'when' }, job.closed ? 'Probably closed' : `${ago(job.posted ?? job.found)}${stillOpen(job) ? ', still open' : ''}`),
     h('span', { class: 'from' }, sourceNames(job).join(', ')),
@@ -253,7 +255,7 @@ async function openPanel() {
   const verdict = (rating, name, none) => rating?.match != null && h('p', { class: 'verdict' }, h('b', { class: outOfTen(rating) >= 6 ? 'high' : '' }, outOfTen(rating)),
     h('span', {}, h('small', {}, name), rating.why ?? none));
   const score = [verdict(job, 'Match', job.score == null ? 'No description to go by yet, so this only counts where it is and the industry.' : 'Nothing in the post matches your interests.'), verdict(job.ai, 'AI match')];
-  const facts = [['Where', [MODES[job.mode], place(job.location, true)].filter(Boolean).join(', ')], ['Pay', pay(job) || 'Not listed'], ['Industry', job.industry], ['Level', job.level && job.level[0].toUpperCase() + job.level.slice(1)], ['Asks for', job.years == null ? null : job.years === 0 ? 'Entry level' : `${job.years}+ ${job.years === 1 ? 'year' : 'years'}`],
+  const facts = [['Where', [modeOf(job), place(job.location, true)].filter(Boolean).join(', ')], ['Remote', job.lives ? `You have to live ${job.lives}` : job.unproven && "Says the job board. The post doesn't mention it"], ['Pay', pay(job) || 'Not listed'], ['Industry', job.industry], ['Level', job.level && job.level[0].toUpperCase() + job.level.slice(1)], ['Asks for', job.years == null ? null : job.years === 0 ? 'Entry level' : `${job.years}+ ${job.years === 1 ? 'year' : 'years'}`],
     ['Type', TYPES[job.type]], ['Posted', stillOpen(job) ? `${ago(job.posted ?? job.found)}. Still on the company's site ${ago(run.at).toLowerCase()}` : ago(job.posted)], ['Found', ago(job.found)]].filter(([, v]) => v);
   const notes = h('textarea', { id: 'notes', rows: 2, maxlength: 5000, onchange: saveNotes });
   notes.value = triage[id]?.notes ?? '';

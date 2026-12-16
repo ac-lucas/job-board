@@ -11,6 +11,7 @@ from html import escape
 
 import certifi
 
+from . import facts
 from .config import DATA, SettingsError, load_prefs, save_env
 from .db import connect, now
 from .match import match
@@ -34,6 +35,8 @@ def new_jobs(db, wants, since):
 def _place(job):
     """Like this: Remote, Austin, TX +2"""
     mode = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "Onsite"}.get(job["work_mode"], "")
+    if days := facts.days(job):
+        mode += f" ({days} {'day' if days == 1 else 'days'})"
     cities = [re.sub(r", (?:USA|US|United States)$", "", c) for c in re.split(r";\s*", job["location"]) if c and not re.match(r"remote\b", c, re.I)]
     cities = [c for c in dict.fromkeys(cities) if c not in ("USA", "US", "United States")]
     return ", ".join(filter(None, [mode, cities[0] + (f" +{len(cities) - 1}" if len(cities) > 1 else "") if cities else ""])) or job["location"] or "Location not listed"

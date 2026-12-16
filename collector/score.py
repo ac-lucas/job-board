@@ -9,7 +9,7 @@ import math
 import re
 from functools import lru_cache
 
-from . import normalize as n
+from . import facts as read, normalize as n
 from .db import now
 
 START = 4
@@ -40,7 +40,7 @@ def rate(job, fit):
     title, text = job["title"], job["description"] or ""
     if not text:
         return None
-    points, years, level = START, n.years_required(text), n.title_level(title)
+    points, years, level = START, read.years(job) or 0, n.title_level(title)
     starter = None if years else n.STARTER.search(text)
     if starter or 0 < years <= fit["years"] / 2:
         points += 2

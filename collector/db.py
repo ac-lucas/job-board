@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   probably_closed INTEGER NOT NULL DEFAULT 0,
   hard_filter_pass INTEGER, reject_kind TEXT, reject_reason TEXT,
   score INTEGER, score_reason TEXT, score_flags TEXT, score_industry TEXT, scored_at TEXT, flag TEXT,
-  ai_score INTEGER, ai_reason TEXT, ai_rated_at TEXT,
+  ai_score INTEGER, ai_reason TEXT, ai_rated_at TEXT, ai_facts TEXT,
   status TEXT NOT NULL DEFAULT 'new', notes TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS jobs_key ON jobs (dedupe_key);
@@ -67,6 +67,9 @@ def connect(path=None):
         for column in ("ai_score INTEGER", "ai_reason TEXT", "ai_rated_at TEXT"):
             db.execute(f"ALTER TABLE jobs ADD COLUMN {column}")
         db.execute("UPDATE jobs SET ai_score = score, ai_reason = score_reason, ai_rated_at = scored_at")
+        db.commit()
+    if "ai_facts" not in {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}:
+        db.execute("ALTER TABLE jobs ADD COLUMN ai_facts TEXT")
         db.commit()
     return db
 

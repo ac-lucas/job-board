@@ -2,7 +2,7 @@
 import re
 from datetime import date
 
-from . import normalize as n
+from . import facts as read, normalize as n
 from .geo import miles, places
 
 NEAR = 25  # miles around each place in search_locations
@@ -28,7 +28,10 @@ def derive(job):
         facts["job_type"] = in_title
     elif n.is_contract(job["description"]):  # boards often call these full-time
         facts["job_type"] = "contract"
-    return facts
+    known = read.of(job)
+    facts |= {column: known[name] or "" for name, column in (("mode", "work_mode"), ("location", "location")) if name in known}
+    facts |= {f"salary_{end}": known[name] for name, end in (("low", "min"), ("high", "max")) if name in known}
+    return facts | {"is_remote": int(facts["work_mode"] == "remote")}
 
 
 def _distance(job, prefs):
@@ -97,6 +100,9 @@ def check(job, prefs, today=None, still_open=False, layoff=None):
     if prefs["no_startups"] and company not in prefs.get("tracked", ()) and company not in prefs["not_startups"] and (sign := n.startup_sign(title, text)):
         no.append(("startup", f"Startup, going by “{sign}”"))
 
+    if why := read.of(job).get("skip"):
+        no.append(("read", why))
+
     # Where it is
     home_country = next((p.country for p in places(str(prefs["country"]))), "US")
     named = {p.country for p in places(job["location"]) if p.country}
@@ -128,7 +134,7 @@ def check(job, prefs, today=None, still_open=False, layoff=None):
         no.append(("level", f"Level is {level}"))
     elif level and level in prefs["seniority_exclude"]:
         no.append(("level", f"Level is {level}"))
-    if prefs["too_many_years"] and (years := n.years_required(text)) >= prefs["too_many_years"]:
+    if prefs["too_many_years"] and (years := read.years(job) or 0) >= prefs["too_many_years"]:
         no.append(("years", f"Wants {years} years of experience"))
     if prefs["no_drug_tests"] and (words := n.drug_test(text)):
         no.append(("drugs", f"Requires a {words.lower()}" if words.lower().endswith(("test", "screen")) else f"Mentions {words.lower()}"))

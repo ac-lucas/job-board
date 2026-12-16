@@ -13,8 +13,8 @@ import requests
 from .config import ROOT
 from .db import still_open
 from .geo import areas
+from . import facts
 from .match import match
-from .normalize import years_asked
 
 DESIGNISH = re.compile(r"design|\bux\b|\bui\b|user experience", re.I)
 STATUSES = {"new", "seen", "saved", "applied", "hidden"}
@@ -88,7 +88,7 @@ def payload(db, run=None, wants=None):
         if not kept and (j["probably_closed"] or (j["status"] == "hidden" and j["last_seen_at"] < recent)):
             continue
         jobs[j["id"]] = _slim({
-            "title": j["title"], "company": j["company"], "location": j["location"], "mode": j["work_mode"], "type": j["job_type"], "level": j["seniority"], "years": years_asked(j["description"]),
+            "title": j["title"], "company": j["company"], "location": j["location"], "mode": j["work_mode"], "type": j["job_type"], "level": j["seniority"], "years": facts.years(j), "days": facts.days(j), "lives": facts.of(j).get("lives"), "unproven": facts.unproven(j),
             "low": j["salary_min"], "high": j["salary_max"], "currency": j["salary_currency"], "posted": j["date_posted"], "found": j["first_seen_at"],
             "score": j["score"], "match": rank, "industry": industry, "why": j["score_reason"], "ai": ai, "flag": j["flag"], "closed": bool(j["probably_closed"]), "open": j["id"] in confirmed, "areas": areas(j["location"], j["work_mode"]), "sources": {s["source"]: True for s in links.get(j["id"], [])},
         })

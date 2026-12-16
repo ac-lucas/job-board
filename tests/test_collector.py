@@ -1,6 +1,7 @@
 """Run with: .venv/bin/python -m unittest"""
 import contextlib
 import io
+import json
 import tempfile
 import unittest
 from datetime import date
@@ -10,13 +11,13 @@ from unittest import mock
 
 import yaml
 
-from collector import ai, config, db as store, digest, filters, firebase, layoffs, run, score
+from collector import ai, config, db as store, digest, facts, filters, firebase, layoffs, run, score
 from collector.config import ROOT, SettingsError, check_prefs
 from collector.detect import candidates
 from collector.geo import areas, places
 from collector.match import match
 from collector.sources import page
-from collector.normalize import Job, annual, company_key, dedupe_key, drug_test, is_contract, must_be_in, salary_from_text, seniority, startup_sign, title_key, to_text, work_mode, years_asked, years_required
+from collector.normalize import Job, annual, company_key, dedupe_key, drug_test, is_contract, must_be_in, office_days, salary_from_text, seniority, startup_sign, title_key, to_text, work_mode, years_asked, years_required
 
 TODAY = date(2026, 12, 15)
 
@@ -398,9 +399,36 @@ class Scores(unittest.TestCase):
             prefs(fit={"likes": {"Maps": ["maps"]}})
 
 
+class Reading(unittest.TestCase):
+    def test_office_days(self):
+        for text, expected in {"This role is an on-site role. This role is in-office at least 4-5 days per week. If you're looking for a fully remote role, this may not be the right fit.": ("hybrid", 4),
+                               "Bank location three (3) or more days per week": ("hybrid", 3), "We follow a four-day in-office work model.": ("hybrid", 4), "3 days per week in our Bay Area hub.": ("hybrid", 3),
+                               "Work Location: In person": ("onsite", None), "#LI-HYBRID": ("hybrid", None), "Design, engineering, or a related hybrid role": ("", None), "This role is fully remote.": ("remote", None)}.items():
+            self.assertEqual((work_mode("", "", text), office_days(text)), expected, text)
+
+    def test_corrections_win(self):
+        db = store.connect(":memory:")
+        store.save(db, job(description="Eight or more years of design experience. " * 20, mode_hint="remote"))
+        mine = prefs(max_age_days=None, too_many_years=10, fit=Scores.fit)
+        read = lambda: (store.refilter(db, mine), dict(db.execute("SELECT * FROM jobs").fetchone()))[1]
+        first = read()
+        self.assertEqual((first["work_mode"], facts.years(first), facts.unproven(first)), ("remote", 8, True))
+        def correct(**found):
+            with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
+                file.write(json.dumps({first["id"]: found})), file.flush()
+                ai.save(db, file.name)
+            return read()
+        fixed = correct(mode="hybrid", days=4, location="Austin, TX, USA")
+        self.assertEqual((fixed["work_mode"], facts.days(fixed), fixed["location"], fixed["hard_filter_pass"]), ("hybrid", 4, "Austin, TX, USA", 1))
+        self.assertEqual(correct(years=12)["reject_kind"], "years")
+        self.assertEqual(correct(skip="A test posting")["reject_reason"], "A test posting")
+        with self.assertRaises(SettingsError):
+            correct(mode="sometimes")
+
+
 class Years(unittest.TestCase):
     def test_years_asked(self):
-        for text, expected in {"5+ years of design experience.": 5, "0-2 years of design experience.": 0, "You love design.": None, "": None}.items():
+        for text, expected in {"5+ years of design experience.": 5, "0-2 years of design experience.": 0, "You love design.": None, "Eight or more years of experience": 8, "Seven (7) or more years of professional experience": 7, "8+ yrs of experience": 8, "Degree and 6 years of design experience or High School Diploma or GED and 10 years of design experience": 6, "": None}.items():
             self.assertEqual(years_asked(text), expected, text)
 
 

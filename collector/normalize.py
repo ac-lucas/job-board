@@ -145,7 +145,7 @@ CONTRACT = re.compile(r"\b(?:this|the) (?:is|role is|position is|job is)(?: an?)
 
 DRUG_TEST = re.compile(r"\b(?:drug|substance)(?:[ -](?:and|&|/)[ -]?alcohol|/alcohol)?[ -](?:abuse )?(?:test|screen)(?:s|ing)?\b", re.I)
 NO_DRUG_TEST = re.compile(r"\b(?:no|not|without|don't|doesn't|never)\b[^.\n]{0,40}$", re.I)
-YEARS = re.compile(r"(?<![\d$.,])(\d{1,2})\s*(?:\+|(?:-|–|—|to)\s?\d{1,2}\s?\+?)?\s*(?:\(\w+\)\s*)?(?:or more |plus )?years?\b['’]?(?=[^.\n]{0,90}\b(?:experience|designing|design|ux)\b)(?![^.\n]{0,80}\bpreferred\b)", re.I)
+YEARS = re.compile(r"(?<![\d$.,])(\d{1,2})\s*(?:\+|(?:-|–|—|to)\s?\d{1,2}\s?\+?)?\s*(?:\(\w+\)\s*)?(?:or more |plus )?years?\b['’]?(?=[^.\n]{0,90}\b(?:experience|designing|design|ux|creating)\b)(?![^.\n]{0,80}\bpreferred\b)", re.I)
 HISTORY = re.compile(r"\b(?:nearly|almost|past|last|we have|we've|our|founded|combined)\b[^.\n]{0,25}$", re.I)
 
 
@@ -156,10 +156,22 @@ def drug_test(description):
     return clean(m[0]) if m else ""
 
 
+WORDS = "one two three four five six seven eight nine ten eleven twelve".split()
+SPELLED = re.compile(rf"\b({'|'.join(WORDS)})\b(?:\s*\(\d+\))?(?=\+?\s*(?:or more |plus )?(?:years?|yrs?|days?)\b)", re.I)
+
+
+NO_DEGREE = re.compile(r"\b(?:high school|GED|without a degree)\b[^.\n]{0,60}$", re.I)
+
+
+def digits(text):
+    """"Eight or more years" → "8 or more years", and the same for days."""
+    return re.sub(r"\byrs?\b", "years", SPELLED.sub(lambda m: str(WORDS.index(m[1].lower()) + 1), text or ""), flags=re.I)
+
+
 def years_required(description):
     """The most years of experience the posting asks for. A range counts from its low end."""
-    text = description or ""
-    return max((int(m[1]) for m in YEARS.finditer(text) if not HISTORY.search(text[max(0, m.start() - 40):m.start()])), default=0)
+    text = digits(description)
+    return max((int(m[1]) for m in YEARS.finditer(text) if not HISTORY.search(text[max(0, m.start() - 40):m.start()]) and not NO_DEGREE.search(text[max(0, m.start() - 90):m.start()])), default=0)
 
 
 STARTER = re.compile(r"\b0\s*(?:-|–|to)\s*([1-5])\+?\s*years?\b", re.I)
@@ -231,7 +243,8 @@ def salary_from_text(text):
 N = r"(?:\d|one|two|three|four|five)"
 FIVE_DAYS = re.compile(r"\b(?:5|five)\s*days?\s*(?:a|per|each|/)?\s*(?:week\s*)?,?\s*(?:in|at|from|on)\b[\s-]*(?:the\s|our\s)?(?:\w+\s){0,2}(?:office|site|person|studio)", re.I)
 HYBRID = re.compile("|".join([
-    r"\bhybrid[\s-]+(?:\w+[\s-]+)?(?:work|role|position|schedule|model|environment|set-?up|arrangement|policy|basis|opportunity|job|office|team|approach)\b",
+    r"(?m:^\W*hybrid\W*$)", r"#LI-?hybrid\b", r"\boperates? as a hybrid\b", r"\bseeking a hybrid\b", r"\btelecommuting permitted\b",
+    r"(?<!related )\bhybrid[\s-]+(?:\w+[\s-]+)?(?:work|role|position|schedule|model|environment|set-?up|arrangement|policy|basis|opportunity|job|office|team|approach)\b",
     r"\b(?:work(?:ing)?|role|position|job) (?:is |will be |would be )?(?:a )?hybrid\b",
     r"\b(?:location|workplace|work) ?(?:type|model|arrangement|style)?\s*[:–-]\s*(?:\w+, )?hybrid\b",
     r"\(hybrid\)", r"\bwork (?:solution|options?|arrangement|mode|setting)\s*:\s*hybrid\b",
@@ -240,16 +253,30 @@ HYBRID = re.compile("|".join([
     rf"\b(?:in[\s-](?:the[\s-]|our[\s-])?(?:\w+ )?office|on-?site|in[\s-]person)\b[^.\n]{{0,40}}\b{N}\s*(?:(?:-|–|to|or)\s*{N})?\s*\+?\s*(?:x|times|days?)\s*(?:a|per|each|/)\s*week",
 ]), re.I)
 REMOTE = re.compile(r"\b(?:fully|100%|completely|entirely) remote\b|\bremote[\s-]first\b|\bremote (?:or|and|/) ?hybrid\b|\bhybrid (?:or|and|/) ?(?:\w+ )?remote\b|\bwork (?:from|remotely from) anywhere\b|\bremotely (?:in|from|within|across)\b|\b(?:this|the) (?:role|position|job) (?:is|can be) (?:\w+ )?(?:open to )?remote\b|\bremote (?:within|in|from|across) the (?:us|u\.s\.|united states)\b|\bremote[\s-]friendly\b", re.I)
-ONSITE = re.compile(r"\b(?:this|the) (?:role|position|job) is (?:\w+ )?(?:based )?(?:on-?site|in[\s-]office|in[\s-]person)\b|\bon-?site (?:role|position|only)\b|\bnot (?:a )?remote\b|\bno remote\b|\bin[\s-]person (?:role|position|team|culture|company)\b", re.I)
+ONSITE = re.compile(r"(?m:^\W*on-?site\W*$)|\bwork (?:location|arrangement|setting|mode)\s*:\s*(?:in[\s-]person|on-?site)\b|\bfull[- ]time\W+on-?site\b|\bin[\s-]office (?:role|position)\b|\bwork from the office full[- ]time\b|\b(?:this|the) (?:role|position|job) is (?:\w+ )?(?:based )?(?:on-?site|in[\s-]office|in[\s-]person)\b|\bon-?site (?:role|position|only)\b|\bnot (?:a )?remote\b|\bno remote\b|\bin[\s-]person (?:role|position|team|culture|company)\b", re.I)
 
 
 NOT_REMOTE = re.compile(r"\bremote\b[^.\n]{0,40}\b(?:is|are) not (?:available|offered|an option|possible|permitted|allowed)\b|\bno remote\b|\b100% (?:on-?site|in[\s-]office|in[\s-]person)\b", re.I)
 
 
+NOT_FOR_REMOTE = re.compile(r"[^.\n]*\bremote\b[^.\n]*\b(?:may not|might not|isn't|is not|not) (?:be )?(?:the |a )?(?:right|good|best)\b[^.\n]*", re.I)
+OFFICE = r"(?:office|hub|on-?site|in[\s-]person|campus|headquarters|hq|location)"
+DAYS = re.compile(rf"\b{OFFICE}\b[^.\n]{{0,60}}?\b([1-5])(?:\s*(?:-|–|to)\s*[1-5])?\+?\s*(?:or more\s*)?days?\s*(?:(?:a|per|each|every|/)\s*)?week"
+                  rf"|\b([1-5])(?:\s*(?:-|–|to)\s*[1-5])?\+?\s*(?:or more\s*)?days?\s*(?:(?:a|per|each|every|/)\s*)?week\b[^.\n]{{0,40}}?\b{OFFICE}\b"
+                  rf"|\b([1-5])[\s-]days?[\s-]in[\s-](?:the |our )?(?:[\w-]+ )?{OFFICE}\b", re.I)
+
+
+def office_days(description):
+    """Days a week in the office, going by the low end of a range, or None when it doesn't say."""
+    text = re.sub(r"\(\d\)\s*", "", digits(re.sub(r"\b(" + "|".join(WORDS[:5]) + r")(?=-day\b)", lambda m: str(WORDS.index(m[1].lower()) + 1), description or "", flags=re.I)))
+    m = DAYS.search(text)
+    return int(m[1] or m[2] or m[3]) if m else None
+
+
 def work_mode(title, location, description, hint=""):
     """Our own call: remote, hybrid, onsite or "" when nothing says. A board's
     "remote" label loses to a description that asks for days in an office."""
-    description = description or ""
+    description = NOT_FOR_REMOTE.sub(" ", (description or "").replace("’", "'"))
     if NOT_REMOTE.search(description):
         return "onsite"
     said_remote = bool(REMOTE.search(description))
@@ -259,7 +286,7 @@ def work_mode(title, location, description, hint=""):
         return "remote"
     if hint == "hybrid" or re.search(r"\bhybrid\b", f"{title} {location}", re.I):
         return "hybrid"
-    if HYBRID.search(description) and not said_remote:
+    if not said_remote and (HYBRID.search(description) or (office_days(description) or 5) < 5):
         return "hybrid"
     if ONSITE.search(description) and not said_remote:
         return "onsite"

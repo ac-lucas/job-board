@@ -109,6 +109,13 @@ class Filters(unittest.TestCase):
     def test_passes(self):
         self.assertEqual(why(prefs()), [])
 
+    def test_too_old_even_if_open(self):
+        for posted, limit, expected in [("2026-10-01", 120, []), ("2026-08-01", 120, ["age"]), ("2026-08-01", None, [])]:
+            row = {"company": "Acme", "title": "Product Designer", "location": "Chicago, IL", "description": "", "mode_hint": "", "job_type": "", "salary_min": None, "salary_max": None,
+                   "salary_currency": "", "date_posted": posted, "first_seen_at": "2026-12-15"}
+            found = filters.check(row | filters.derive(row), prefs(too_old_days=limit), TODAY, still_open=True)
+            self.assertEqual([k for k, _ in found], expected, posted)
+
     def test_each_filter(self):
         long = "We use Figma daily. " * 50
         for expected, p, changes in [

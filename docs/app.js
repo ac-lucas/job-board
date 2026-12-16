@@ -20,7 +20,7 @@ const SOURCES = { greenhouse: 'Company site', lever: 'Company site', ashby: 'Com
 const TABS = { review: 'To review', saved: 'Saved', applied: 'Applied', hidden: 'Hidden', rejected: 'Filtered out' };
 const MODES = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'Onsite' };
 const TYPES = { fulltime: 'Full-time', parttime: 'Part-time', contract: 'Contract', temporary: 'Temporary', internship: 'Internship' };
-const KINDS = { title: 'Title', place: 'Location', mode: 'Work mode', salary: 'Salary', level: 'Level', type: 'Job type', age: 'Too old', words: 'Keywords', company: 'Blocked company', layoffs: 'Layoffs', startup: 'Startup' };
+const KINDS = { title: 'Title', place: 'Location', mode: 'Work mode', salary: 'Salary', level: 'Level', type: 'Job type', age: 'Too old', words: 'Keywords', company: 'Blocked company', layoffs: 'Layoffs', startup: 'Startup', years: 'Experience', drugs: 'Drug test' };
 
 let jobs = [];
 let triage = {};

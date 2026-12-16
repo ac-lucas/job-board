@@ -91,7 +91,7 @@ def check_prefs(prefs):
         wrong = [v for v in prefs[name] if v not in allowed]
         if wrong:
             raise SettingsError(f"{name} in preferences.yaml: {', '.join(wrong)} isn't one of {', '.join(allowed)}")
-    for name in ("salary_min_annual", "commute_radius_miles", "max_age_days", "too_many_years", "max_layoff_percent", "notify_score", "results_per_search"):
+    for name in ("salary_min_annual", "commute_radius_miles", "max_age_days", "too_old_days", "too_many_years", "max_layoff_percent", "notify_score", "results_per_search"):
         if prefs[name] is not None and not isinstance(prefs[name], (int, float)):
             raise SettingsError(f"{name} in preferences.yaml has to be a plain number, like 120000")
     blocked = prefs["company_blocklist"] or {}

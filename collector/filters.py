@@ -120,8 +120,10 @@ def check(job, prefs, today=None, still_open=False, layoff=None):
         no.append(("drugs", f"Requires a {words.lower()}" if words.lower().endswith(("test", "screen")) else f"Mentions {words.lower()}"))
     if job["job_type"] and prefs["job_types"] and job["job_type"] not in prefs["job_types"]:
         no.append(("type", {"fulltime": "Full-time", "parttime": "Part-time"}.get(job["job_type"], job["job_type"].capitalize())))
-    if prefs["max_age_days"] and not (still_open and prefs["keep_older_if_open"]):
-        age = (today - date.fromisoformat(job["date_posted"] or job["first_seen_at"][:10])).days
+    age = (today - date.fromisoformat(job["date_posted"] or job["first_seen_at"][:10])).days
+    if prefs["too_old_days"] and age > prefs["too_old_days"]:
+        no.append(("age", f"Posted {age} days ago, too long to still be hiring"))
+    elif prefs["max_age_days"] and not (still_open and prefs["keep_older_if_open"]):
         if age > prefs["max_age_days"]:
             no.append(("age", f"Posted {age} days ago" + (", and nothing confirms it's still open" if prefs["keep_older_if_open"] else "")))
     if len(text) > 600:  # shorter ones are only a preview

@@ -44,7 +44,7 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
 ## Good to know
 
 - Each run looks back to the last one, so nothing is missed after a few days off.
-- A job is marked as probably closed once its company takes it down, or when nothing has shown it for 14 days. With `max_age_days` set, older jobs stay only while the company's own page still lists them, because a job board can't confirm that.
+- A job is marked as probably closed once its company takes it down, or when nothing has shown it for 14 days. With `max_age_days` set, older jobs stay only while the company's own page still lists them, because a job board can't confirm that. Past `too_old_days` they go either way.
 - Saved and applied jobs never get filtered out, even when you change the filters.
 - "Senior Product Designer" and "Product Designer" at the same company stay two jobs. One opening posted in several cities, or on several boards, is one.
 - LinkedIn slows down anonymous visitors, so it gets small searches with long pauses. Nothing here ever signs in to a job board.

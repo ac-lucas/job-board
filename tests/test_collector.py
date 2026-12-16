@@ -142,7 +142,8 @@ class Filters(unittest.TestCase):
             (["age"], {}, {"date_posted": "2026-11-01"}),
             (["words"], {"must_have_keywords": ["Sketch"]}, {"description": long}),
             ([], {"must_have_keywords": ["figma"]}, {"description": long}),
-            (["words"], {"dealbreaker_keywords": ["figma"]}, {"description": long}),, ("In this fixed-term role, you will design.", True)]:
+            (["words"], {"dealbreaker_keywords": ["figma"]}, {"description": long}),
+        ]:
             self.assertEqual(why(prefs(**p), **changes), expected, (p, changes))
 
     def test_blank_settings_filter_nothing_but_titles(self):
@@ -169,7 +170,7 @@ class Filters(unittest.TestCase):
         self.assertEqual(passing(), [])
 
     def test_contracts_in_the_small_print(self):
-        for text, expected in {"This is a 6-month contract role.": True, "Employment Type: Contract": True, "Contract length: 12 months": True, "W2 only": True, "This is a full-time, temporary position": True,
+        for text, expected in {"This is a 6-month contract role.": True, "Employment Type: Contract": True, "Contract length: 12 months": True, "W2 only": True, "In this fixed-term role, you will design.": True, "This is a full-time, temporary position": True,
                                "You will own contract negotiation.": False, "Design our contract management tools.": False, "We contract with vendors.": False, "This is a full-time role.": False}.items():
             self.assertEqual(is_contract(text), expected, text)
 

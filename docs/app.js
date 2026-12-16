@@ -165,7 +165,7 @@ function empty(total) {
 }
 // A good match overall whose work also fits, not one that's only in the right place.
 const recommended = (list) => list.filter((j) => j.match >= 60 && j.score >= 5 && !j.closed)
-  .sort((a, b) => b.match - a.match || b.score - a.score || (b.posted ?? b.found).localeCompare(a.posted ?? a.found)).slice(0, 15);
+  .sort((a, b) => b.match - a.match || b.score - a.score || (b.posted ?? b.found).localeCompare(a.posted ?? a.found)).slice(0, 20);
 
 function row(job, because) {
   return h('li', {}, h('a', { href: `#${job.id}`, class: `row${isNew(job) ? ' new' : ''}${statusOf(job.id) === 'seen' && tab === 'review' ? ' seen' : ''}`, 'data-id': job.id },
@@ -175,6 +175,7 @@ function row(job, because) {
     h('span', { class: 'pay' }, pay(job)),
     h('span', { class: 'when' }, job.closed ? 'Probably closed' : `${ago(job.posted ?? job.found)}${stillOpen(job) ? ', still open' : ''}`),
     h('span', { class: 'from' }, sourceNames(job).join(', ')),
+    job.flag && h('span', { class: 'flag' }, job.flag),
     because && h('span', { class: 'because' }, [job.industry && `${job.industry}.`, job.why].filter(Boolean).join(' '))));
 }
 
@@ -247,7 +248,7 @@ async function openPanel() {
       h('button', { type: 'button', class: 'quiet', onclick: () => step(-1), 'aria-label': 'Previous job' }, 'Previous'), h('button', { type: 'button', class: 'quiet', onclick: () => step(1), 'aria-label': 'Next job' }, 'Next')),
     h('div', { class: 'body' },
       h('h2', { tabindex: -1 }, job.title), h('p', { class: 'company' }, job.company), job.closed && h('p', { class: 'closed' }, "This is probably closed. The company took it down, or it hasn't been seen anywhere for two weeks."),
-      score, h('ul', { id: 'flags', hidden: true }), h('dl', {}, facts.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
+      job.flag && h('p', { class: 'flag' }, `${job.flag}.`), score, h('ul', { id: 'flags', hidden: true }), h('dl', {}, facts.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
       h('p', { id: 'links' }), h('label', { for: 'notes' }, 'Notes'), notes, h('div', { id: 'description' }, h('p', {}, 'Loading…'))),
     h('div', { id: 'actions' }));
   drawActions();

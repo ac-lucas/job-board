@@ -74,7 +74,7 @@ def load_prefs():
 
 def check_prefs(prefs):
     for name in ("titles_include", "titles_exclude", "search_titles", "search_locations", "also_search", "seniority_include", "seniority_exclude",
-                 "job_types", "must_have_keywords", "dealbreaker_keywords", "not_startups", "job_boards"):
+                 "job_types", "must_have_keywords", "dealbreaker_keywords", "not_startups", "flag_layoffs", "job_boards"):
         value = prefs[name] = prefs[name] or []
         if isinstance(value, str):
             prefs[name] = [value]

@@ -8,10 +8,11 @@
   --line: #dcdedb;
   --wash: #f3f4f1;
   --marker: #ffe640;
+  --red: #c8102e;
   --edge: max(16px, env(safe-area-inset-left));
 }
 @media (prefers-color-scheme: dark) {
-  :root { --paper: #161716; --ink: #f1f2ee; --soft: #a5a8a4; --line: #343634; --wash: #222422; --marker: #f5dc2e; }
+  :root { --paper: #161716; --ink: #f1f2ee; --soft: #a5a8a4; --line: #343634; --wash: #222422; --marker: #f5dc2e; --red: #ff7a75; }
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -99,7 +100,11 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); }
 .row > .when { grid-column: -2 / -1; text-align: right; }
 .pay { grid-row: 2; } .row > .when { grid-row: 3; } .row .company { grid-row: 2; } .where, .why { grid-row: 3; }
 .from { display: none; }
-.because { grid-row: 4; grid-column: 2 / -1; margin-top: 4px; font-size: 15px; max-width: 70ch; }
+.flag { color: var(--red); font-size: 14.5px; font-weight: 600; }
+.flag::before { content: ''; display: inline-block; width: 11px; height: 14px; margin-right: 7px; vertical-align: -2px; background: currentColor; clip-path: polygon(0 0, 100% 0, 74% 30%, 100% 60%, 19% 60%, 19% 100%, 0 100%); }
+.row > .flag { grid-row: 4; grid-column: 2 / -1; margin-top: 3px; }
+.body > .flag { margin-top: 12px; font-size: 16px; }
+.because { grid-row: 5; grid-column: 2 / -1; margin-top: 4px; font-size: 15px; max-width: 70ch; }
 .empty, .intro { padding: 28px var(--edge); max-width: 60ch; }
 .intro { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; max-width: none; padding-block: 16px; border-bottom: 1px solid var(--line); }
 .intro p { flex: 1 1 300px; max-width: 60ch; }
@@ -112,7 +117,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); }
   .what { display: block; }
   .what > span { display: block; }
   .from { display: block; }
-  .row > .because { grid-area: 2 / 2 / auto / -1; margin: 2px 0 0; }
+  .row > .flag { grid-area: 2 / 2 / auto / -1; margin: 2px 0 0; }
+  .row > .because { grid-area: 3 / 2 / auto / -1; margin: 2px 0 0; }
 }
 
 /* ---- one job ---- */

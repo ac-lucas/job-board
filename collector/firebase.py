@@ -88,7 +88,7 @@ def payload(db, run=None, wants=None):
         jobs[j["id"]] = _slim({
             "title": j["title"], "company": j["company"], "location": j["location"], "mode": j["work_mode"], "type": j["job_type"], "level": j["seniority"],
             "low": j["salary_min"], "high": j["salary_max"], "currency": j["salary_currency"], "posted": j["date_posted"], "found": j["first_seen_at"],
-            "score": j["score"], "match": rank, "industry": industry, "why": j["score_reason"] if j["score"] is not None else None, "closed": bool(j["probably_closed"]), "open": j["id"] in confirmed, "areas": areas(j["location"], j["work_mode"]), "sources": {s["source"]: True for s in links.get(j["id"], [])},
+            "score": j["score"], "match": rank, "industry": industry, "why": j["score_reason"] if j["score"] is not None else None, "flag": j["flag"], "closed": bool(j["probably_closed"]), "open": j["id"] in confirmed, "areas": areas(j["location"], j["work_mode"]), "sources": {s["source"]: True for s in links.get(j["id"], [])},
         })
         details[j["id"]] = _slim({"description": j["description"], "reason": j["score_reason"], "flags": json.loads(j["score_flags"] or "[]"), "links": links.get(j["id"], [])})
     for j in db.execute("SELECT * FROM jobs WHERE hard_filter_pass = 0 AND probably_closed = 0 ORDER BY first_seen_at DESC, date_posted DESC"):

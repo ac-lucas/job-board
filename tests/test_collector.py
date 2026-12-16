@@ -238,20 +238,23 @@ class Startups(unittest.TestCase):
 class Layoffs(unittest.TestCase):
     def test_blocklist_and_layoffs(self):
         db = store.connect(":memory:")
-        for i, name in enumerate(["Acme Web Services, Inc.", "Bolt", "Cuts Co", "Small Cuts", "Old Cuts", "Followed"]):
+        for i, name in enumerate(["Acme Web Services, Inc.", "Bolt", "Cuts Co", "Small Cuts", "Old Cuts", "Followed", "Giant Labs", "Quiet Giant"]):
             store.save(db, job(source_job_id=str(i), company=name, title=f"Product Designer, Team {i}", description=f"{name} {i} " * 80))
-        for name, when, share in [("Cuts Co", "2023-02-08", .19), ("Small Cuts", "2023-02-08", .03), ("Old Cuts", "2020-05-01", .3), ("Followed", "2023-02-08", .19)]:
-            db.execute("INSERT INTO layoffs VALUES (?, '', ?, ?)", (company_key(name), when, share))
-        p = prefs(max_age_days=None, company_blocklist={"Layoffs": ["Acme*"], "Private equity": ["Bolt"]}, max_layoff_percent=5, layoffs_since="2021-12-01") | {"tracked": {"followed"}}
+        for name, when, share, people in [("Cuts Co", "2023-02-08", .19, 50), ("Small Cuts", "2023-02-08", .03, 5), ("Old Cuts", "2020-05-01", .3, 90), ("Followed", "2023-02-08", .19, None),
+                                          ("Giant Labs", "2023-01-20", None, 12000), ("Giant Labs", "2026-11-23", None, 30)]:
+            db.execute("INSERT INTO layoffs VALUES (?, '', ?, ?, ?)", (company_key(name), when, share, people))
+        p = prefs(max_age_days=None, company_blocklist={"Layoffs": ["Acme*"], "Private equity": ["Bolt"]}, max_layoff_percent=5, layoffs_since="2021-12-01", flag_layoffs=["Giant*", "Quiet Giant"]) | {"tracked": {"followed"}}
         store.refilter(db, p)
         self.assertEqual({r["company"]: r["reject_reason"] for r in db.execute("SELECT * FROM jobs")}, {
-            "Acme Web Services, Inc.": "Layoffs", "Bolt": "Private equity", "Cuts Co": "Laid off 19% in February 2023, says Layoffs.fyi", "Small Cuts": None, "Old Cuts": None, "Followed": None})
+            "Acme Web Services, Inc.": "Layoffs", "Bolt": "Private equity", "Cuts Co": "Laid off 19% in February 2023, says Layoffs.fyi", "Small Cuts": None, "Old Cuts": None, "Followed": None, "Giant Labs": None, "Quiet Giant": None})
+        self.assertEqual({r["company"]: r["flag"] for r in db.execute("SELECT * FROM jobs WHERE hard_filter_pass = 1 AND flag IS NOT NULL")}, {
+            "Followed": "Laid off 19% in February 2023", "Giant Labs": "Laid off 12,000 people in January 2023, most recently November 2026", "Quiet Giant": "Layoffs in recent years"})
 
     def test_unreachable_tracker_costs_nothing(self):
         db = store.connect(":memory:")
         with mock.patch.object(layoffs, "look_up", side_effect=ValueError):
             self.assertIn("couldn't be reached", layoffs.update(db, ["Acme"]))
-        with mock.patch.object(layoffs, "look_up", return_value=[("2023-02-08", .19)]) as look, mock.patch.object(layoffs.time, "sleep"):
+        with mock.patch.object(layoffs, "look_up", return_value=[("2023-02-08", .19, 50)]) as look, mock.patch.object(layoffs.time, "sleep"):
             self.assertEqual((layoffs.update(db, ["Acme"]), layoffs.update(db, ["Acme, Inc."])), (1, 0))
         self.assertEqual((look.call_count, layoffs.worst(db, "2021-12-01")), (1, {"acme": (.19, "2023-02-08")}))
 

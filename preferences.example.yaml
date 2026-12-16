@@ -39,6 +39,7 @@ no_drug_tests: false          # true: filters out posts that mention a drug test
 no_startups: false            # true: filters out companies whose own post says they're small and early: seed or Series A, a founding role, under 200 people
 not_startups: []              # Companies that filter gets wrong
 max_layoff_percent: null      # e.g. 5: filters out companies that laid off 5% or more at once, says Layoffs.fyi. Companies in companies.yaml are exempt
+flag_layoffs: []              # Companies to show anyway, with a red flag. "Acme*" also covers "Acme Studios"
 layoffs_since: null           # e.g. 2021-12-01
 
 # ---- Scoring ----

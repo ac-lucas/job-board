@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   date_posted TEXT, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
   probably_closed INTEGER NOT NULL DEFAULT 0,
   hard_filter_pass INTEGER, reject_kind TEXT, reject_reason TEXT,
-  score INTEGER, score_reason TEXT, score_flags TEXT, score_industry TEXT, scored_at TEXT,
+  score INTEGER, score_reason TEXT, score_flags TEXT, score_industry TEXT, scored_at TEXT, flag TEXT,
   status TEXT NOT NULL DEFAULT 'new', notes TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS jobs_key ON jobs (dedupe_key);
@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS job_sources (
   PRIMARY KEY (source, source_job_id)
 );
 CREATE INDEX IF NOT EXISTS sources_job ON job_sources (job_id);
-CREATE TABLE IF NOT EXISTS layoffs (company_key TEXT NOT NULL, checked_at TEXT NOT NULL, date TEXT, share REAL);
+CREATE TABLE IF NOT EXISTS layoffs (company_key TEXT NOT NULL, checked_at TEXT NOT NULL, date TEXT, share REAL, people INTEGER);
 CREATE TABLE IF NOT EXISTS runs (started_at TEXT PRIMARY KEY, finished_at TEXT, mode TEXT, summary TEXT);
 """
 # Company pages are the original, so their details win over a job board's copy.
@@ -57,6 +57,11 @@ def connect(path=None):
     db.executescript("PRAGMA foreign_keys = ON;" + SCHEMA)
     if "score_industry" not in {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}:  # made before it was added
         db.execute("ALTER TABLE jobs ADD COLUMN score_industry TEXT")
+    if "flag" not in {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}:
+        db.execute("ALTER TABLE jobs ADD COLUMN flag TEXT")
+        db.execute("ALTER TABLE layoffs ADD COLUMN people INTEGER")
+        db.execute("DELETE FROM layoffs")  # looked up again, now with how many people
+        db.commit()
     return db
 
 
@@ -189,7 +194,7 @@ def mark_closed(db):
 def refilter(db, prefs):
     """Re-applies the filters to every stored job. → rejections by kind, for the log."""
     from . import filters, layoffs
-    counts, confirmed, cuts = {}, still_open(db), layoffs.worst(db, prefs["layoffs_since"])
+    counts, confirmed, cuts, said = {}, still_open(db), layoffs.worst(db, prefs["layoffs_since"]), layoffs.history(db, prefs["layoffs_since"])
     for row in db.execute("SELECT * FROM jobs").fetchall():
         job = dict(row)
         facts = filters.derive(job) if filters.title_ok(job["title"], prefs, job["company"]) else {}
@@ -197,7 +202,8 @@ def refilter(db, prefs):
         if row["status"] in ("saved", "applied"):  # picked by hand: never drops off the list
             reasons = []
         facts |= {"hard_filter_pass": int(not reasons), "reject_kind": reasons[0][0] if reasons else None,
-                  "reject_reason": ". ".join(r for _, r in reasons) or None}
+                  "reject_reason": ". ".join(r for _, r in reasons) or None,
+                  "flag": filters.red_flag(job["company"], prefs, cuts.get(row["company_key"]), said.get(row["company_key"]))}
         if any(row[k] != v for k, v in facts.items()):
             db.execute(f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in facts)} WHERE id = ?", (*facts.values(), row["id"]))
         for kind in {k for k, _ in reasons}:

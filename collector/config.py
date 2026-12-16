@@ -6,6 +6,8 @@ from pathlib import Path
 
 import yaml
 
+from .normalize import company_key
+
 ROOT = Path(__file__).resolve().parent.parent
 DATA = ROOT / "data"
 ENV = ROOT / ".env"
@@ -57,12 +59,15 @@ def _yaml(name):
 
 
 def load_prefs():
+    """preferences.yaml, plus any titles companies.yaml adds for one company."""
     mine, defaults = _yaml("preferences")
     mine = mine or {}
     unknown = set(mine) - set(defaults)
     if unknown:
         raise SettingsError(f"preferences.yaml has settings that don't exist: {', '.join(sorted(unknown))}")
-    return check_prefs({**defaults, **mine})
+    prefs = check_prefs({**defaults, **mine})
+    prefs["company_titles"] = {company_key(c["name"]): c["titles"] for c in load_companies() if c["titles"]}
+    return prefs
 
 
 def check_prefs(prefs):
@@ -87,6 +92,9 @@ def check_prefs(prefs):
     for name in ("salary_min_annual", "commute_radius_miles", "max_age_days", "notify_score", "results_per_search"):
         if prefs[name] is not None and not isinstance(prefs[name], (int, float)):
             raise SettingsError(f"{name} in preferences.yaml has to be a plain number, like 120000")
+    needs = prefs["title_needs"] = prefs["title_needs"] or {}
+    if not isinstance(needs, dict) or not all(isinstance(v, list) and v for v in needs.values()):
+        raise SettingsError('title_needs in preferences.yaml has to look like {"design engineer": ["figma", "react"]}')
     prefs["profile"] = (prefs["profile"] or "").strip()
     return prefs
 
@@ -94,9 +102,10 @@ def check_prefs(prefs):
 def load_companies():
     mine, _ = _yaml("companies")
     needs = {"greenhouse": ["token"], "lever": ["token"], "ashby": ["token"], "smartrecruiters": ["token"],
-             "workday": ["tenant", "host", "site"]}
+             "workday": ["tenant", "host", "site"], "apple": [], "page": ["url", "links", "proof"]}
     for c in mine or []:
         missing = [k for k in ["name", "ats", *needs.get(c.get("ats"), [])] if not c.get(k)]
         if missing or c["ats"] not in needs:
             raise SettingsError(f"companies.yaml: {c.get('name', c)} needs {', '.join(missing) or 'a known ats'}")
+        c["titles"] = [str(t) for t in ([c["titles"]] if isinstance(c.get("titles"), str) else c.get("titles") or [])]
     return mine or []

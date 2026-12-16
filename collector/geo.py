@@ -36,6 +36,7 @@ SHORT = {name for name in COUNTRY_NAMES if len(name) <= 3}  # only believed in c
 NICKNAMES = {"new york": "new york city", "nyc": "new york city", "sf": "san francisco", "la": "los angeles", "dc": "washington, d.c.", "washington": "washington, d.c.",
              "washington dc": "washington, d.c.", "washington d.c": "washington, d.c.", "washington d.c.": "washington, d.c.", "bay area": "san francisco", "san francisco bay area": "san francisco",
              "sf bay area": "san francisco", "silicon valley": "san jose",
+             **dict.fromkeys(("culver city", "west hollywood", "playa vista", "marina del rey"), "los angeles"), "long island city": "new york city",  # too small for cities.json
              "bangalore": "bengaluru", "greater seattle area": "seattle"}
 
 
@@ -123,6 +124,35 @@ def places(text):
                 here = [Place(c) for c in sure or countries]
         found += here
     return tuple(dict.fromkeys(found))
+
+
+# Nearby cities count as one area in the website's location filter.
+HUBS = {"New York City": "New York", "San Francisco": "San Francisco Bay Area", "San Jose": "San Francisco Bay Area", "Los Angeles": "Los Angeles", "Chicago": "Chicago", "Boston": "Boston",
+        "Seattle": "Seattle", "Washington, D.C.": "Washington, DC", "Austin": "Austin", "Dallas": "Dallas", "Denver": "Denver", "Atlanta": "Atlanta", "Miami": "Miami",
+        "Philadelphia": "Philadelphia", "San Diego": "San Diego", "Portland": "Portland, OR", "London": "London", "Paris": "Paris", "Berlin": "Berlin", "Toronto": "Toronto"}
+
+
+@lru_cache
+def _hubs():
+    return [(next(c for c in _cities()[city.lower()] if c.state or c.country != "US"), name) for city, name in HUBS.items()]
+
+
+@lru_cache(maxsize=20000)
+def areas(location, mode=""):
+    """The choices a job comes under in the location filter: "New York", "Remote", "Elsewhere in Canada"…"""
+    found = places(location)
+    names = []
+    country = lambda code: {"US": "the US", "GB": "the UK", "-": "another region", "*": ""}.get(code, COUNTRIES.get(code, code).split("|")[0].title())
+    if mode == "remote":
+        abroad = [p.country for p in found if p.country not in ("US", "*")]
+        names += ["Remote"] if not abroad or len(abroad) < len(found) else [f"Remote in {country(c)}" for c in abroad]
+    for p in found:
+        if p.city:
+            near = min(((miles(p, hub), name) for hub, name in _hubs() if hub.country == p.country), default=(999, ""))
+            names.append(near[1] if near[0] <= 40 else f"{p.city}, {p.state or country(p.country).removeprefix('the ')}")
+        elif mode != "remote" and p.country != "*":
+            names.append(next((name for name, code in STATE_NAMES.items() if code == p.state), "").title() or f"Elsewhere in {country(p.country)}")
+    return list(dict.fromkeys(names))
 
 
 def miles(a, b):

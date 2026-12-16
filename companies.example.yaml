@@ -10,5 +10,10 @@
 # - {name: Acme, ats: smartrecruiters, token: Acme}
 # - {name: Acme, ats: workday, tenant: acme, host: acme.wd5, site: Careers}
 #
+# - {name: Apple, ats: apple}
+# - {name: Acme, ats: page, url: "https://acme.com/careers", links: "#jobs a", proof: "Work at Acme"}   # links is a CSS selector
+#
+# Add titles: ["designer"] to an entry to also accept those titles at that company.
+#
 # Workday's three parts come from the address: {host}.myworkdayjobs.com/{site}
 # Workday sites sometimes block automated requests. The website says when that happens.

@@ -44,7 +44,7 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
 ## Good to know
 
 - Each run looks back to the last one, so nothing is missed after a few days off.
-- A job that hasn't been seen for 14 days is marked as probably closed. Job boards are only asked for recent posts, so for jobs that aren't on a company's own page this is a guess.
+- A job is marked as probably closed once its company takes it down, or when nothing has shown it for 14 days. With `max_age_days` set, older jobs stay only while the company's own page still lists them, because a job board can't confirm that.
 - Saved and applied jobs never get filtered out, even when you change the filters.
 - "Senior Product Designer" and "Product Designer" at the same company stay two jobs. One opening posted in several cities, or on several boards, is one.
 - LinkedIn slows down anonymous visitors, so it gets small searches with long pauses. Nothing here ever signs in to a job board.
@@ -52,7 +52,7 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
 
 ## Files
 
-- `collector/sources/`: one file per source. `boards.py` covers the big job boards, through [JobSpy](https://github.com/speedyapply/JobSpy)
+- `collector/sources/`: one file per source. `page.py` reads a plain list of links on any careers page. `boards.py` covers the big job boards, through [JobSpy](https://github.com/speedyapply/JobSpy)
 - `collector/normalize.py`: pay, level, remote or hybrid, and the keys for matching duplicates
 - `collector/filters.py`, `collector/score.py`: the hard filters, then the score from Claude
 - `collector/db.py`: what's stored in `data/jobs.db`

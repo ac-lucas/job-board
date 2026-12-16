@@ -11,6 +11,8 @@ from datetime import datetime, timedelta, timezone
 import requests
 
 from .config import ROOT
+from .db import still_open
+from .geo import areas
 
 DESIGNISH = re.compile(r"design|\bux\b|\bui\b|user experience", re.I)
 STATUSES = {"new", "seen", "saved", "applied", "hidden"}
@@ -73,8 +75,9 @@ def payload(db, run=None):
     """Everything the website shows, as it is stored in Firebase."""
     links = {}
     for s in db.execute("SELECT * FROM job_sources ORDER BY first_seen_at"):
-        links.setdefault(s["job_id"], []).append({"source": s["source"], "url": s["url"]})
-    jobs, details, rejected = {}, {}, {}
+        if not s["gone"]:
+            links.setdefault(s["job_id"], []).append({"source": s["source"], "url": s["url"]})
+    jobs, details, rejected, confirmed = {}, {}, {}, still_open(db)
     recent = (datetime.now(timezone.utc) - timedelta(days=45)).isoformat()
     for j in db.execute("SELECT * FROM jobs WHERE hard_filter_pass = 1"):
         kept = j["status"] in ("saved", "applied")
@@ -83,7 +86,7 @@ def payload(db, run=None):
         jobs[j["id"]] = _slim({
             "title": j["title"], "company": j["company"], "location": j["location"], "mode": j["work_mode"], "type": j["job_type"], "level": j["seniority"],
             "low": j["salary_min"], "high": j["salary_max"], "currency": j["salary_currency"], "posted": j["date_posted"], "found": j["first_seen_at"],
-            "score": j["score"], "closed": bool(j["probably_closed"]), "sources": {s["source"]: True for s in links.get(j["id"], [])},
+            "score": j["score"], "closed": bool(j["probably_closed"]), "open": j["id"] in confirmed, "areas": areas(j["location"], j["work_mode"]), "sources": {s["source"]: True for s in links.get(j["id"], [])},
         })
         details[j["id"]] = _slim({"description": j["description"], "reason": j["score_reason"], "flags": json.loads(j["score_flags"] or "[]"), "links": links.get(j["id"], [])})
     for j in db.execute("SELECT * FROM jobs WHERE hard_filter_pass = 0 AND probably_closed = 0 ORDER BY first_seen_at DESC, date_posted DESC"):

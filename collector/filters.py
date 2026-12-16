@@ -8,8 +8,9 @@ from .geo import miles, places
 NEAR = 25  # miles around each place in search_locations
 
 
-def title_ok(title, prefs):
-    return any(re.search(p, title, re.I) for p in prefs["titles_include"])
+def title_ok(title, prefs, company=""):
+    extra = prefs.get("company_titles", {}).get(n.company_key(company), [])
+    return any(re.search(p, title, re.I) for p in [*prefs["titles_include"], *extra])
 
 
 def _has(word, text):
@@ -25,6 +26,8 @@ def derive(job):
     in_title = n.job_type(job["title"])
     if in_title and in_title != "fulltime":  # a title only ever says so when it's unusual
         facts["job_type"] = in_title
+    elif n.is_contract(job["description"]):  # boards often call these full-time
+        facts["job_type"] = "contract"
     return facts
 
 
@@ -54,15 +57,20 @@ def _distance(job, prefs):
     return f"Too far: {job['location']}" + (f" ({nearest:,.0f} miles)" if nearest is not None else "")
 
 
-def check(job, prefs, today=None):
-    """→ a list of (kind, reason). Empty means the job passes."""
+def check(job, prefs, today=None, still_open=False):
+    """→ a list of (kind, reason). Empty means the job passes.
+    still_open: the company's own page listed it when it was last checked."""
     today = today or date.today()
     title, text = job["title"], job["description"] or ""
-    if not title_ok(title, prefs):
+    if not title_ok(title, prefs, job["company"]):
         return [("title", "Title isn't one of yours")]
     no = []
     if hit := next((p for p in prefs["titles_exclude"] if re.search(p, title, re.I)), None):
         no.append(("title", f"Title has “{hit}”"))
+    for pattern, words in prefs["title_needs"].items():
+        if len(text) > 600 and re.search(pattern, title, re.I) and not any(_has(w, text) for w in words):
+            no.append(("title", f"“{pattern}” job that doesn't mention {', '.join(words[:4])}…"))
+            break
     company = n.company_key(job["company"])
     if company and company in {n.company_key(c) for c in prefs["company_blocklist"]}:
         no.append(("company", "Company is on your blocklist"))
@@ -100,10 +108,10 @@ def check(job, prefs, today=None):
         no.append(("level", f"Level is {level}"))
     if job["job_type"] and prefs["job_types"] and job["job_type"] not in prefs["job_types"]:
         no.append(("type", {"fulltime": "Full-time", "parttime": "Part-time"}.get(job["job_type"], job["job_type"].capitalize())))
-    if prefs["max_age_days"] and job["date_posted"]:
-        age = (today - date.fromisoformat(job["date_posted"])).days
+    if prefs["max_age_days"] and not (still_open and prefs["keep_older_if_open"]):
+        age = (today - date.fromisoformat(job["date_posted"] or job["first_seen_at"][:10])).days
         if age > prefs["max_age_days"]:
-            no.append(("age", f"Posted {age} days ago"))
+            no.append(("age", f"Posted {age} days ago" + (", and nothing confirms it's still open" if prefs["keep_older_if_open"] else "")))
     if len(text) > 600:  # shorter ones are only a preview
         missing = [w for w in prefs["must_have_keywords"] if not _has(w, f"{title} {text}")]
         if missing:

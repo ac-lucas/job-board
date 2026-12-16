@@ -30,7 +30,7 @@ def _company(s, company, prefs):
             mode_hint="hybrid" if where.get("hybrid") else "remote" if where.get("remote") else "",
             job_type=job_type((j.get("typeOfEmployment") or {}).get("label")), date_posted=(j.get("releasedDate") or "")[:10],
         )
-        if title_ok(job.title, prefs):  # the description takes another request
+        if title_ok(job.title, prefs, company["name"]):  # the description takes another request
             time.sleep(0.3)
             sections = ((read(s.get(f"{base}/{j['id']}", timeout=40)).get("jobAd") or {}).get("sections") or {}).values()
             job.description = to_text("".join(f"<h3>{x.get('title') or ''}</h3>{x['text']}" for x in sections if x.get("text")))

@@ -57,6 +57,7 @@ def run(backfill=False, only=None, sync=True):
         summary["new"] += counts["new"]
         print(f"  {name}: {counts['found']} found, {counts['new']} new" + "".join(f"\n    {p}" for p in counts.get("problems", [])))
 
+    store.mark_gone(db, trip.complete, started, prefs)
     if any(s["found"] for s in summary["sources"].values()):
         store.mark_closed(db)
     finish(db, prefs, summary)

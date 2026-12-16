@@ -24,8 +24,8 @@ def fetch(trip):
             for page in range(1, 5 if trip.backfill else 3):
                 params = {"app_id": os.environ["ADZUNA_APP_ID"], "app_key": os.environ["ADZUNA_APP_KEY"], "results_per_page": 50, "sort_by": "date",
                           "what_phrase": title}
-                if not trip.backfill:
-                    params["max_days_old"] = math.ceil(trip.hours / 24)
+                if oldest := trip.prefs["max_age_days"] if trip.backfill else math.ceil(trip.hours / 24):
+                    params["max_days_old"] = oldest
                 if remote:
                     params["what_and"] = "remote"
                 elif where:

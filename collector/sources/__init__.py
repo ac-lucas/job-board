@@ -18,6 +18,7 @@ class Trip:
     backfill: bool = False
     hours: int = 24  # how far back to look: longer after days without a run
     problems: dict = field(default_factory=dict)  # source → [what went wrong]
+    complete: set = field(default_factory=set)  # (source, company) whose whole list was read
 
     def problem(self, source, message):
         self.problems.setdefault(source, []).append(message)
@@ -52,6 +53,7 @@ def each_company(trip, source, fetch, pause=0.5):
     for company in (c for c in trip.companies if c["ats"] == source):
         try:
             jobs += fetch(s, company)
+            trip.complete.add((source, company["name"]))
         except requests.RequestException as err:
             trip.problem(source, f"{company['name']}: couldn't connect ({type(err).__name__})")
         except Exception as err:  # a changed format included
@@ -64,8 +66,8 @@ def all_sources(trip):
     """→ {name: function}. Job boards get one each, so they fail separately."""
     from functools import partial
 
-    from . import adzuna, ashby, boards, greenhouse, lever, smartrecruiters, workday
-    systems = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "smartrecruiters": smartrecruiters, "workday": workday}
+    from . import adzuna, apple, ashby, boards, greenhouse, lever, page, smartrecruiters, workday
+    systems = {"greenhouse": greenhouse, "lever": lever, "ashby": ashby, "smartrecruiters": smartrecruiters, "workday": workday, "apple": apple, "page": page}
     used = {c["ats"] for c in trip.companies}
     found = {name: module.fetch for name, module in systems.items() if name in used}
     found |= {site: partial(boards.fetch, site=site) for site in trip.prefs["job_boards"]}

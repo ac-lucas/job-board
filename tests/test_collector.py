@@ -13,8 +13,9 @@ import yaml
 from collector import db as store, filters, firebase, run, score
 from collector.config import ROOT, SettingsError, check_prefs
 from collector.detect import candidates
-from collector.geo import places
-from collector.normalize import Job, annual, dedupe_key, must_be_in, salary_from_text, seniority, title_key, to_text, work_mode
+from collector.geo import areas, places
+from collector.sources import page
+from collector.normalize import Job, annual, dedupe_key, is_contract, must_be_in, salary_from_text, seniority, title_key, to_text, work_mode
 
 TODAY = date(2026, 12, 15)
 
@@ -54,6 +55,13 @@ class Places(unittest.TestCase):
             "Remote": [], "Hybrid": [], "2 Locations": [], "": [], "Georgia": ["US/GA/"], "Remote, EMEA": ["-//"], "St. Louis, MO": ["US/MO/St. Louis"], "Saint Louis, MO": ["US/MO/St. Louis"],
         }.items():
             self.assertEqual([f"{p.country}/{p.state}/{p.city}" for p in places(text)], expected, text)
+
+
+    def test_areas(self):
+        for (text, mode), expected in {("Brooklyn, NY", ""): ["New York"], ("Cupertino, California, United States; Austin, TX", "hybrid"): ["San Francisco Bay Area", "Austin"], ("Remote", "remote"): ["Remote"],
+                                       ("United States", "remote"): ["Remote"], ("Toronto, Canada", "remote"): ["Remote in Canada", "Toronto"], ("Milwaukee, WI", ""): ["Milwaukee, WI"], ("London, UK", ""): ["London"],
+                                       ("United States", ""): ["Elsewhere in the US"], ("", ""): [], ("Culver City, California, United States", ""): ["Los Angeles"], ("Stockholm, Sweden", ""): ["Stockholm, Sweden"], ("California", ""): ["California"]}.items():
+            self.assertEqual(areas(text, mode), expected, text)
 
 
 class Facts(unittest.TestCase):
@@ -134,6 +142,35 @@ class Filters(unittest.TestCase):
         for changes in ({"date_posted": "2020-01-01"}, {"location": "London, UK"}, {"title": "Product Designer (Contract)"}, {"title": "Product Designer Intern"}):
             self.assertEqual(why(p, **changes), [], changes)
         self.assertEqual(why(p, title="Nurse"), ["title"])
+
+    def test_older_jobs_stay_only_while_the_company_lists_them(self):
+        db = store.connect(":memory:")
+        store.save(db, job(source="indeed", source_job_id="a", company="Board Co", date_posted="2026-01-01"))
+        store.save(db, job(company="Site Co", date_posted="2026-01-01"))
+        passing = lambda: [r[0] for r in db.execute("SELECT company FROM jobs WHERE hard_filter_pass = 1 AND probably_closed = 0")]
+        store.refilter(db, prefs())
+        self.assertEqual(passing(), ["Site Co"])
+        later = "2099-01-01T00:00:00+00:00"
+        store.mark_gone(db, {("greenhouse", "Other Co")}, later, prefs())
+        store.mark_closed(db)
+        store.refilter(db, prefs())
+        self.assertEqual(passing(), ["Site Co"])
+        store.mark_gone(db, {("greenhouse", "Site Co")}, later, prefs())  # its list was read, and the job wasn't there
+        store.mark_closed(db)
+        store.refilter(db, prefs())
+        self.assertEqual(passing(), [])
+
+    def test_contracts_in_the_small_print(self):
+        for text, expected in {"This is a 6-month contract role.": True, "Employment Type: Contract": True, "Contract length: 12 months": True, "W2 only": True, "This is a full-time, temporary position": True,
+                               "You will own contract negotiation.": False, "Design our contract management tools.": False, "We contract with vendors.": False, "This is a full-time role.": False}.items():
+            self.assertEqual(is_contract(text), expected, text)
+
+    def test_titles_with_two_meanings_and_one_companys_titles(self):
+        p = prefs(titles_include=["design engineer"], title_needs={"design engineer": ["figma", "react"]}) | {"company_titles": {"acme": ["designer"]}}
+        self.assertEqual(why(p, title="Design Engineer", description="Build in React. " * 60), [])
+        self.assertEqual(why(p, title="Antenna Design Engineer", description="Tune antennas. " * 60), ["title"])
+        self.assertEqual(why(p, title="Designer"), [])
+        self.assertEqual(why(p, title="Designer", company="Other"), ["title"])
 
     def test_a_run_needs_titles(self):
         with mock.patch.object(run.config, "load_prefs", lambda: check_prefs(blank())), mock.patch.object(run.config, "load_companies", lambda: []):
@@ -265,6 +302,16 @@ class Scores(unittest.TestCase):
         store.save(db, job())
         store.refilter(db, prefs(max_age_days=None))
         self.assertIn("profile", score.run(db, prefs(profile=""))["note"])
+
+
+class Page(unittest.TestCase):
+    def test_links_on_a_page(self):
+        company = {"name": "Acme", "url": "https://acme.com/careers", "links": "#jobs a", "proof": "Work at Acme"}
+        found = page.openings('<h1>Work at Acme</h1><ul id="jobs"><li><a href="/d"><span>Designer</span> <span>New York</span></a></ul>', company)
+        self.assertEqual([(j.title, j.location, j.url) for j in found], [("Designer", "New York", "https://acme.com/d")])
+        self.assertEqual(page.openings("<h1>Work at Acme</h1>", company), [])
+        with self.assertRaises(ValueError):
+            page.openings("<h1>Moved</h1>", company)
 
 
 class Detect(unittest.TestCase):

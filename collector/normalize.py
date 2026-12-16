@@ -127,7 +127,7 @@ def seniority(title, description):
     return "senior" if max(years) >= 5 else "mid" if max(years) >= 2 else "junior"
 
 
-TYPE_WORDS = [("internship", r"intern(?:ship)?"), ("contract", r"contract(?:or)?|freelance|fixed[- ]term|1099|c2c"),
+TYPE_WORDS = [("internship", r"intern(?:ship)?|co-?op"), ("contract", r"contract(?:or)?|freelance|fixed[- ]term|1099|c2c"),
               ("temporary", r"temp(?:orary)?|seasonal"), ("parttime", r"part[- _]?time"), ("fulltime", r"full[- _]?time|permanent|regular|employee")]
 
 
@@ -136,6 +136,15 @@ def job_type(text):
         if re.search(rf"\b(?:{words})\b", str(text or ""), re.I):
             return kind
     return ""
+
+
+CONTRACT = re.compile(r"\b(?:this|the) (?:is|role is|position is|job is)(?: an?)? (?:[\w-]+[, -]+){0,4}(?:contract|temporary|freelance|fixed[- ]term)\b(?! (?:negotiation|management))"
+                      r"|\b\d+[- ]?(?:\+ )?months? (?:\w+ ){0,2}(?:contract|assignment|engagement)\b|\b(?:contract|assignment) (?:length|duration|term)\b"
+                      r"|\b(?:job|employment|position|contract) type\W{1,4}(?:contract|temporary|freelance|w-?2 contract|1099)|\bcontract[- ]to[- ]hire\b|\b(?:w-?2|1099|c2c) (?:contract|only)\b", re.I)
+
+
+def is_contract(description):
+    return bool(CONTRACT.search(description or ""))
 
 
 HOURS = {"year": 1, "month": 12, "week": 52, "day": 260, "hour": 2080}

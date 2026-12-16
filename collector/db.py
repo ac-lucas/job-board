@@ -33,13 +33,14 @@ CREATE TABLE IF NOT EXISTS job_sources (
   job_id TEXT NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
   source TEXT NOT NULL, source_job_id TEXT NOT NULL, url TEXT NOT NULL, location TEXT NOT NULL,
   first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
+  company_key TEXT NOT NULL DEFAULT '', gone INTEGER NOT NULL DEFAULT 0,  -- taken down from the company's page
   PRIMARY KEY (source, source_job_id)
 );
 CREATE INDEX IF NOT EXISTS sources_job ON job_sources (job_id);
 CREATE TABLE IF NOT EXISTS runs (started_at TEXT PRIMARY KEY, finished_at TEXT, mode TEXT, summary TEXT);
 """
 # Company pages are the original, so their details win over a job board's copy.
-OFFICIAL = {"greenhouse", "lever", "ashby", "smartrecruiters", "workday"}
+OFFICIAL = {"greenhouse", "lever", "ashby", "smartrecruiters", "workday", "apple", "page"}
 SIMILAR = 92
 CLOSED_AFTER = 14  # days
 
@@ -147,29 +148,49 @@ def save(db, job, at=None):
             turn += 1
         record = {"id": job_id, **keys, **fields, "first_seen_at": at, "last_seen_at": at}
         db.execute(f"INSERT INTO jobs ({', '.join(record)}) VALUES ({', '.join('?' * len(record))})", tuple(record.values()))
-    db.execute("""INSERT INTO job_sources VALUES (?, ?, ?, ?, ?, ?, ?)
-                  ON CONFLICT (source, source_job_id) DO UPDATE SET url = excluded.url, location = excluded.location, last_seen_at = excluded.last_seen_at""",
-               (job_id, job.source, job.source_job_id, job.url, job.location, at, at))
+    db.execute("""INSERT INTO job_sources VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)
+                  ON CONFLICT (source, source_job_id) DO UPDATE SET url = excluded.url, location = excluded.location, last_seen_at = excluded.last_seen_at, gone = 0""",
+               (job_id, job.source, job.source_job_id, job.url, job.location, at, at, ck))
     _gather_places(db, job_id)
     return result
 
 
+def mark_gone(db, complete, started, prefs):
+    """Notes what a company took down: its whole list was just read, and the job wasn't there."""
+    from .filters import title_ok
+    for source, company in complete:
+        for row in db.execute("""SELECT s.rowid, j.title, j.company FROM job_sources s JOIN jobs j ON j.id = s.job_id
+                                 WHERE s.source = ? AND s.company_key = ? AND s.last_seen_at < ? AND s.gone = 0""", (source, n.company_key(company), started)).fetchall():
+            if title_ok(row["title"], prefs, row["company"]):  # some sites are only searched for these
+                db.execute("UPDATE job_sources SET gone = 1 WHERE rowid = ?", (row["rowid"],))
+
+
+def still_open(db):
+    """Jobs their company's own page listed when it was last read, if that was in the last few days."""
+    marks = ", ".join("?" * len(OFFICIAL))
+    return {r["job_id"] for r in db.execute(f"""SELECT job_id FROM job_sources WHERE source IN ({marks}) AND gone = 0
+        AND julianday(last_seen_at) > (SELECT julianday(MAX(last_seen_at)) FROM jobs) - 4""", tuple(OFFICIAL))}
+
+
 def mark_closed(db):
-    """Counts back from the newest sighting, so a break from running doesn't close everything."""
+    """Closed: taken down from the company's page, or not seen anywhere for two weeks. Counts
+    back from the newest sighting, so a break from running doesn't close everything."""
     newest = db.execute("SELECT MAX(last_seen_at) FROM jobs").fetchone()[0]
     if newest:
         cutoff = (datetime.fromisoformat(newest) - timedelta(days=CLOSED_AFTER)).isoformat(timespec="seconds")
-        db.execute("UPDATE jobs SET probably_closed = last_seen_at < ?", (cutoff,))
+        marks = ", ".join("?" * len(OFFICIAL))
+        db.execute(f"""UPDATE jobs SET probably_closed = last_seen_at < ? OR (id IN (SELECT job_id FROM job_sources WHERE gone = 1)
+                       AND id NOT IN (SELECT job_id FROM job_sources WHERE gone = 0 AND source IN ({marks})))""", (cutoff, *OFFICIAL))
 
 
 def refilter(db, prefs):
     """Re-applies the filters to every stored job. → rejections by kind, for the log."""
     from . import filters
-    counts = {}
+    counts, confirmed = {}, still_open(db)
     for row in db.execute("SELECT * FROM jobs").fetchall():
         job = dict(row)
-        facts = filters.derive(job) if filters.title_ok(job["title"], prefs) else {}
-        reasons = filters.check(job | facts, prefs)
+        facts = filters.derive(job) if filters.title_ok(job["title"], prefs, job["company"]) else {}
+        reasons = filters.check(job | facts, prefs, still_open=row["id"] in confirmed)
         if row["status"] in ("saved", "applied"):  # picked by hand: never drops off the list
             reasons = []
         facts |= {"hard_filter_pass": int(not reasons), "reject_kind": reasons[0][0] if reasons else None,

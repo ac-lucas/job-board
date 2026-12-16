@@ -10,6 +10,7 @@
 # Regular expressions work too: "ux(/ui)? designer"
 titles_include: []
 titles_exclude: []
+title_needs: {}               # For titles with two meanings. {"design engineer": ["figma", "react"]}: the description has to mention one
 search_titles: []             # What to type into the job boards. Blank: uses titles_include
 
 # ---- Place ----
@@ -27,6 +28,7 @@ seniority_include: []         # intern, junior, mid, senior, staff, principal, l
 seniority_exclude: []         # Jobs that don't state a level are let through
 job_types: []                 # fulltime, parttime, contract, temporary, internship
 max_age_days: null            # Days since it was posted
+keep_older_if_open: true      # Older ones stay while the company's own page still lists them
 must_have_keywords: []        # The description has to contain all of these
 dealbreaker_keywords: []      # The description can't contain any of these
 company_blocklist: []

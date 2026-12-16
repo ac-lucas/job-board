@@ -34,7 +34,7 @@ def _company(s, company, prefs):
             source="workday", source_job_id=f"{company['tenant']}:{(j.get('bulletFields') or [j['externalPath']])[0]}", url=f"{site}/{company['site']}{j['externalPath']}",
             company=company["name"], title=clean(j["title"]), location=clean(j.get("locationsText")), date_posted=_posted(j.get("postedOn")),
         )
-        if title_ok(job.title, prefs):  # the description takes another request
+        if title_ok(job.title, prefs, company["name"]):  # the description takes another request
             time.sleep(1)
             info = read(s.get(base + j["externalPath"], timeout=40))["jobPostingInfo"]
             job.description = to_text(info.get("jobDescription"))

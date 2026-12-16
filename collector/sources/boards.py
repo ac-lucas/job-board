@@ -30,9 +30,11 @@ def fetch(trip, site):
     prefs, jobs, failures = trip.prefs, {}, 0
     country = next((p.country for p in places(str(prefs["country"]))), "US")
     country_name = {"US": "USA", "GB": "UK"}.get(country, str(prefs["country"]))
+    oldest = prefs["max_age_days"]  # older posts on a board can't be confirmed as open, so don't ask for them
+    backfill = [h for h in BACKFILL if not oldest or (h and h <= oldest * 24)] or [oldest * 24]
     for title in titles(prefs):
         for where in prefs["search_locations"] or [""]:
-            for hours in BACKFILL if trip.backfill else [trip.hours]:
+            for hours in backfill if trip.backfill else [trip.hours]:
                 remote = is_remote(where)
                 # Indeed takes only one of hours_old, job_type+is_remote and easy_apply, so
                 # send hours_old alone and let our own filters do the rest. "remote" goes in the words.

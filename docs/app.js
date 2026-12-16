@@ -16,7 +16,7 @@ function h(tag, props = {}, ...children) {
   return el;
 }
 
-const SOURCES = { greenhouse: 'Company site', lever: 'Company site', ashby: 'Company site', smartrecruiters: 'Company site', workday: 'Company site', linkedin: 'LinkedIn', indeed: 'Indeed', google: 'Google', zip_recruiter: 'ZipRecruiter', glassdoor: 'Glassdoor', adzuna: 'Adzuna' };
+const SOURCES = { greenhouse: 'Company site', lever: 'Company site', ashby: 'Company site', smartrecruiters: 'Company site', workday: 'Company site', apple: 'Company site', page: 'Company site', linkedin: 'LinkedIn', indeed: 'Indeed', google: 'Google', zip_recruiter: 'ZipRecruiter', glassdoor: 'Glassdoor', adzuna: 'Adzuna' };
 const TABS = { review: 'To review', saved: 'Saved', applied: 'Applied', hidden: 'Hidden', rejected: 'Filtered out' };
 const MODES = { remote: 'Remote', hybrid: 'Hybrid', onsite: 'Onsite' };
 const TYPES = { fulltime: 'Full-time', parttime: 'Part-time', contract: 'Contract', temporary: 'Temporary', internship: 'Internship' };
@@ -56,6 +56,7 @@ const statusOf = (id) => triage[id]?.status ?? 'new';
 const tabOf = (id) => ({ new: 'review', seen: 'review' })[statusOf(id)] ?? statusOf(id);
 const arrived = (job) => lastVisit > 0 && Date.parse(job.found) > lastVisit; // stays put once opened, so the list doesn't shuffle
 const isNew = (job) => statusOf(job.id) === 'new' && arrived(job);
+const stillOpen = (job) => job.open && !job.closed && daysAgo(job.posted ?? job.found) > 30;
 const safeLink = (url) => (/^https?:\/\//i.test(url ?? '') ? url : null);
 
 /* ---- filters ---- */
@@ -65,8 +66,12 @@ for (let n = 100; n <= 300; n += 20) $('salary').append(h('option', { value: n *
 for (let n = 9; n >= 4; n--) $('score').append(h('option', { value: n }, `Score ${n} and up`));
 for (const name of new Set(Object.values(SOURCES))) $('source').append(h('option', { value: name }, name));
 
+const UNSAID = 'Not stated';
+let chosen = new Set(); // locations. None means all of them
+const areasOf = (job) => Object.values(job.areas ?? {}).length ? Object.values(job.areas) : [UNSAID];
+
 function remember() {
-  const now = { unlisted: $('unlisted').checked };
+  const now = { unlisted: $('unlisted').checked, places: [...chosen] };
   for (const f of FIELDS) if (f !== 'search') now[f] = $(f).value;
   try { localStorage.setItem('job-board-filters', JSON.stringify(now)); } catch { /* private window */ }
 }
@@ -75,6 +80,7 @@ function recall() {
     const then = JSON.parse(localStorage.getItem('job-board-filters')) ?? {};
     for (const f of FIELDS) if (then[f] && [...($(f).options ?? [])].some((o) => o.value === then[f])) $(f).value = then[f];
     $('unlisted').checked = then.unlisted ?? true;
+    chosen = new Set(then.places ?? []);
   } catch { /* nothing saved */ }
 }
 const activeFilters = () => FIELDS.filter((f) => f !== 'sort' && f !== 'search' && $(f).value).length;
@@ -82,6 +88,7 @@ const activeFilters = () => FIELDS.filter((f) => f !== 'sort' && f !== 'search' 
 function matches(job) {
   const words = $('search').value.trim().toLowerCase();
   if (words && !`${job.title} ${job.company} ${job.location ?? ''}`.toLowerCase().includes(words)) return false;
+  if (chosen.size && !areasOf(job).some((a) => chosen.has(a))) return false;
   const mode = $('mode').value;
   if (mode && (mode === 'none' ? job.mode : job.mode !== mode)) return false;
   const top = job.high || job.low;
@@ -89,6 +96,28 @@ function matches(job) {
   if ($('score').value && !(job.score >= +$('score').value)) return false;
   if ($('source').value && !sourceNames(job).includes($('source').value)) return false;
   return !($('posted').value && daysAgo(job.posted ?? job.found) > +$('posted').value);
+}
+// Counts follow the other filters and the open tab, so they say what ticking one would show.
+function drawPlaces() {
+  const counts = new Map([...chosen].map((a) => [a, 0]));
+  const kept = chosen;
+  chosen = new Set();
+  for (const job of jobs) if (tabOf(job.id) === tab && matches(job)) for (const a of areasOf(job)) counts.set(a, (counts.get(a) ?? 0) + 1);
+  chosen = kept;
+  const names = [...chosen];
+  $('places').querySelector('summary').textContent = !names.length ? 'Any location' : names.length < 3 ? names.join(', ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`;
+  $('places').classList.toggle('on', names.length > 0);
+  $('anywhere').hidden = !names.length;
+  const last = (a) => a === UNSAID;
+  const sorted = [...counts].sort(([a, n], [b, m]) => last(a) - last(b) || m - n || a.localeCompare(b));
+  const list = $('places').querySelector('ul');
+  const focused = document.activeElement?.closest('#places li') ? document.activeElement.value : null;
+  list.replaceChildren(...sorted.map(([a, n]) => h('li', {}, h('label', {}, h('input', { type: 'checkbox', value: a, checked: chosen.has(a), onchange: (e) => {
+    chosen[e.target.checked ? 'add' : 'delete'](a);
+    remember();
+    draw();
+  } }), h('span', {}, a), h('span', { class: 'n' }, n)))));
+  if (focused != null) [...list.querySelectorAll('input')].find((i) => i.value === focused)?.focus({ preventScroll: true });
 }
 function compare(a, b) {
   const by = $('sort').value;
@@ -114,10 +143,12 @@ function draw() {
   $('unlisted-label').hidden = !$('salary').value;
   $('filters').classList.toggle('rejects', tab === 'rejected');
   drawRun();
+  drawPlaces();
   if (tab === 'rejected') return drawRejected();
 
   const here = jobs.filter((j) => tabOf(j.id) === tab && matches(j)).sort(compare);
-  const groups = tab === 'review' && here.some(arrived) ? [[`New since ${sinceLast()}`, here.filter(arrived)], ['Earlier', here.filter((j) => !arrived(j))]] : [['', here]];
+  // Newest first stays strictly by date. The marker shows which ones just arrived.
+  const groups = tab === 'review' && $('sort').value !== 'posted' && here.some(arrived) ? [[`New since ${sinceLast()}`, here.filter(arrived)], ['Earlier', here.filter((j) => !arrived(j))]] : [['', here]];
   shown = groups.flatMap(([, g]) => g.map((j) => j.id));
   $('list').replaceChildren(...groups.filter(([, g]) => g.length).map(([name, group]) => h('div', { class: 'group' }, name && h('h2', {}, name), h('ul', {}, group.map(row)))));
   if (!here.length) $('list').append(empty(counts[tab]));
@@ -135,7 +166,7 @@ function row(job) {
     h('span', { class: 'what' }, h('span', { class: 'title' }, h('span', {}, job.title)), h('span', { class: 'company' }, job.company)),
     h('span', { class: 'where' }, [MODES[job.mode], place(job.location)].filter(Boolean).join(', ')),
     h('span', { class: 'pay' }, pay(job)),
-    h('span', { class: 'when' }, job.closed ? 'Probably closed' : ago(job.posted ?? job.found)),
+    h('span', { class: 'when' }, job.closed ? 'Probably closed' : `${ago(job.posted ?? job.found)}${stillOpen(job) ? ', still open' : ''}`),
     h('span', { class: 'from' }, sourceNames(job).join(', '))));
 }
 
@@ -172,7 +203,7 @@ function drawRun() {
   body.replaceChildren(
     old ? h('p', {}, "The collector hasn't run lately. Check that your Mac is on.") : '',
     run.scoring?.note ? h('p', {}, `Scores: ${run.scoring.note}.`) : '',
-    h('dl', {}, Object.entries(run.sources ?? {}).map(([name, s]) => [h('dt', {}, { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', smartrecruiters: 'SmartRecruiters', workday: 'Workday' }[name] ?? SOURCES[name] ?? name),
+    h('dl', {}, Object.entries(run.sources ?? {}).map(([name, s]) => [h('dt', {}, { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', smartrecruiters: 'SmartRecruiters', workday: 'Workday', apple: 'Apple', page: 'Single pages' }[name] ?? SOURCES[name] ?? name),
       h('dd', {}, `${s.found.toLocaleString()} found, ${s.new.toLocaleString()} new`, Object.values(s.problems ?? {}).map((p) => h('small', {}, p)))])));
 }
 
@@ -199,14 +230,14 @@ async function openPanel() {
   drawn = id;
   const score = job.score != null && h('p', { class: 'verdict' }, h('b', { class: job.score >= 7 ? 'high' : '' }, job.score), h('span', { id: 'reason' }));
   const facts = [['Where', [MODES[job.mode], place(job.location, true)].filter(Boolean).join(', ')], ['Pay', pay(job) || 'Not listed'], ['Level', job.level && job.level[0].toUpperCase() + job.level.slice(1)],
-    ['Type', TYPES[job.type]], ['Posted', ago(job.posted)], ['Found', ago(job.found)]].filter(([, v]) => v);
+    ['Type', TYPES[job.type]], ['Posted', stillOpen(job) ? `${ago(job.posted ?? job.found)}. Still on the company's site ${ago(run.at).toLowerCase()}` : ago(job.posted)], ['Found', ago(job.found)]].filter(([, v]) => v);
   const notes = h('textarea', { id: 'notes', rows: 2, maxlength: 5000, onchange: saveNotes });
   notes.value = triage[id]?.notes ?? '';
   $('panel').replaceChildren(
     h('div', { class: 'bar' }, h('button', { type: 'button', class: 'quiet', onclick: close }, wide.matches ? 'Close' : 'Back'),
       h('button', { type: 'button', class: 'quiet', onclick: () => step(-1), 'aria-label': 'Previous job' }, 'Previous'), h('button', { type: 'button', class: 'quiet', onclick: () => step(1), 'aria-label': 'Next job' }, 'Next')),
     h('div', { class: 'body' },
-      h('h2', { tabindex: -1 }, job.title), h('p', { class: 'company' }, job.company), job.closed && h('p', { class: 'closed' }, "This hasn't been seen for two weeks, so it's probably closed."),
+      h('h2', { tabindex: -1 }, job.title), h('p', { class: 'company' }, job.company), job.closed && h('p', { class: 'closed' }, "This is probably closed. The company took it down, or it hasn't been seen anywhere for two weeks."),
       score, h('ul', { id: 'flags', hidden: true }), h('dl', {}, facts.map(([k, v]) => [h('dt', {}, k), h('dd', {}, v)])),
       h('p', { id: 'links' }), h('label', { for: 'notes' }, 'Notes'), notes, h('div', { id: 'description' }, h('p', {}, 'Loading…'))),
     h('div', { id: 'actions' }));
@@ -350,6 +381,9 @@ $('list').addEventListener('click', (e) => {
   e.preventDefault();
   open(a.dataset.id);
 });
+$('anywhere').addEventListener('click', () => { chosen.clear(); remember(); draw(); $('places').open = false; });
+addEventListener('click', (e) => { if (!e.target.closest('#places') && e.target.isConnected) $('places').open = false; });
+$('places').addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('places').open = false; $('places').querySelector('summary').focus(); } });
 addEventListener('popstate', openPanel);
 addEventListener('pagehide', saveNotes);
 addEventListener('keydown', (e) => {

@@ -94,7 +94,7 @@ function matches(job) {
   if (mode && (mode === 'none' ? job.mode : job.mode !== mode)) return false;
   const top = job.high || job.low;
   if ($('salary').value && (top ? top < +$('salary').value : !$('unlisted').checked)) return false;
-  if ($('score').value && !(outOfTen(job) >= +$('score').value)) return false;
+  if ($('score').value && !(outOfTen(($('sort').value === 'ai' ? job.ai : job) ?? {}) >= +$('score').value)) return false;
   if ($('source').value && !sourceNames(job).includes($('source').value)) return false;
   return !($('posted').value && daysAgo(job.posted ?? job.found) > +$('posted').value);
 }
@@ -120,11 +120,15 @@ function drawPlaces() {
   } }), h('span', {}, a), h('span', { class: 'n' }, n)))));
   if (focused != null) [...list.querySelectorAll('input')].find((i) => i.value === focused)?.focus({ preventScroll: true });
 }
+// Scores only show when the list is sorted by them, so they're always in order.
+const RATINGS = { score: (job) => job, ai: (job) => job.ai };
+const ratingOf = (job) => RATINGS[$('sort').value]?.(job);
 function compare(a, b) {
   const by = $('sort').value;
   const newest = (b.posted ?? b.found ?? '').localeCompare(a.posted ?? a.found ?? '');
-  const score = (b.match ?? -1) - (a.match ?? -1) || (b.score ?? -1) - (a.score ?? -1);
-  return by === 'posted' ? newest || score : by === 'salary' ? (b.high || b.low || 0) - (a.high || a.low || 0) || score : score || newest;
+  const rated = (rating) => (rating(b)?.match ?? -1) - (rating(a)?.match ?? -1) || (rating(b)?.score ?? -1) - (rating(a)?.score ?? -1);
+  if (RATINGS[by]) return rated(RATINGS[by]) || newest;
+  return by === 'salary' ? (b.high || b.low || 0) - (a.high || a.low || 0) || rated(RATINGS.score) : newest || rated(RATINGS.score);
 }
 
 /* ---- the list ---- */
@@ -140,7 +144,7 @@ function redraw() {
 
   const fresh = jobs.filter(isNew).length;
   $('headline').textContent = fresh ? `${fresh} new ${fresh === 1 ? 'job' : 'jobs'}` : counts.review ? `${counts.review} to review` : 'All caught up';
-  document.body.classList.toggle('no-scores', !jobs.some((j) => j.match != null));
+  document.body.classList.toggle('no-scores', !RATINGS[$('sort').value] || !jobs.some((j) => j.match != null));
   const active = activeFilters();
   $('more').textContent = active ? `Filters (${active})` : 'Filters';
   $('clear').hidden = !active;
@@ -151,56 +155,29 @@ function redraw() {
   if (tab === 'rejected') return drawRejected();
 
   const here = jobs.filter((j) => tabOf(j.id) === tab && matches(j)).sort(compare);
-  const top = tab === 'review' && $('sort').value === 'posted' && jobs.some((j) => j.match != null);
-  const best = top ? PICKS[picks].choose(here) : [];
-  // The rest stays strictly by date. The marker shows which ones just arrived.
-  const groups = top ? [[picks, best], ['Newest', here.filter((j) => !best.includes(j))]]
-    : tab === 'review' && $('sort').value !== 'posted' && here.some(arrived) ? [[`New since ${sinceLast()}`, here.filter(arrived)], ['Earlier', here.filter((j) => !arrived(j))]] : [['', here]];
-  shown = groups.flatMap(([, g]) => g.map((j) => j.id));
-  $('list').replaceChildren(...groups.filter(([, g]) => g.length || (g === best && here.length)).map(([name, group]) => h('div', { class: 'group' },
-    group === best && top ? switcher(here) : name && h('h2', {}, name), h('ul', {}, group.map((j) => row(j, group === best && top))))));
+  shown = here.map((j) => j.id);
+  const unrated = $('sort').value === 'ai' && here.filter((j) => !j.ai && j.score != null && !j.closed).length;
+  $('list').replaceChildren(...[unrated && h('p', { class: 'note' }, `${unrated} ${unrated === 1 ? "job hasn't" : "jobs haven't"} been rated yet. Ask Claude Code to rate the new jobs.`),
+    here.length && h('ul', {}, here.map(row))].filter(Boolean));
   if (!here.length) $('list').append(empty(counts[tab]));
   markOpen();
 }
-const sinceLast = () => { const d = new Date(lastVisit); return daysAgo(d.toISOString()) < 1 ? d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) : ago(d.toISOString()).toLowerCase().replace(/^[a-z]{3} \d/, (m) => m[0].toUpperCase() + m.slice(1)); };
 
 function empty(total) {
   if (total) return h('p', { class: 'empty' }, 'Nothing here matches your filters.');
   return h('p', { class: 'empty' }, { review: jobs.length ? 'Nothing left to review.' : 'No jobs yet. They show up after the collector runs on your Mac.', saved: 'No saved jobs yet.', applied: "No applications yet.", hidden: 'Nothing hidden.' }[tab]);
 }
-// Good matches overall whose work also fits, not ones that are only in the right place.
-const choose = (rating, enough) => (list) => list.filter((j) => !j.closed && rating(j) && enough(rating(j)))
-  .sort((a, b) => rating(b).match - rating(a).match || rating(b).score - rating(a).score || (b.posted ?? b.found).localeCompare(a.posted ?? a.found));
-const PICKS = {
-  Recommended: { rating: (j) => j, choose: choose((j) => j, (r) => r.match >= 60 && r.score >= 5) },
-  'AI recommended': { rating: (j) => j.ai, choose: choose((j) => j.ai, (r) => r.match >= 55 && r.score >= (r.match >= 60 ? 6 : 7)) },
-};
-let picks = 'Recommended';
-try { picks = localStorage.getItem('job-board-picks') in PICKS ? localStorage.getItem('job-board-picks') : picks; } catch { /* private window */ }
-
-function switcher(here) {
-  const unrated = here.filter((j) => !j.ai && j.score != null && !j.closed).length;
-  return h('div', { class: 'picks' }, h('h2', {}, Object.keys(PICKS).map((name) => h('button', { type: 'button', 'aria-pressed': String(name === picks), onclick: () => {
-    picks = name;
-    try { localStorage.setItem('job-board-picks', name); } catch { /* private window */ }
-    draw();
-    [...document.querySelectorAll('.picks button')].find((b) => b.textContent === name)?.focus({ preventScroll: true });
-  } }, name))),
-  !PICKS[picks].choose(here).length ? h('p', {}, picks === 'Recommended' ? 'No strong matches here right now.' : 'No AI picks here right now.') : '',
-  picks === 'AI recommended' && unrated ? h('p', {}, `${unrated} ${unrated === 1 ? "job hasn't" : "jobs haven't"} been rated yet. Ask Claude Code to rate the new jobs.`) : '');
-}
-
-function row(job, because) {
-  const rating = (because && PICKS[picks].rating(job)) || job;
+function row(job) {
+  const rating = ratingOf(job);
   return h('li', {}, h('a', { href: `#${job.id}`, class: `row${isNew(job) ? ' new' : ''}${statusOf(job.id) === 'seen' && tab === 'review' ? ' seen' : ''}`, 'data-id': job.id },
-    h('span', { class: `score${outOfTen(rating) >= 6 ? ' high' : ''}`, 'aria-label': rating.match == null ? 'No match rating' : `Match ${outOfTen(rating)} out of 10` }, outOfTen(rating) ?? '–'),
+    RATINGS[$('sort').value] && h('span', { class: `score${outOfTen(rating ?? {}) >= 6 ? ' high' : ''}`, 'aria-label': rating?.match == null ? 'Not rated' : `Match ${outOfTen(rating)} out of 10` }, outOfTen(rating ?? {}) ?? '–'),
     h('span', { class: 'what' }, h('span', { class: 'title' }, h('span', {}, job.title)), h('span', { class: 'company' }, job.company)),
     h('span', { class: 'where' }, [MODES[job.mode], place(job.location)].filter(Boolean).join(', ')),
     h('span', { class: 'pay' }, pay(job)),
     h('span', { class: 'when' }, job.closed ? 'Probably closed' : `${ago(job.posted ?? job.found)}${stillOpen(job) ? ', still open' : ''}`),
     h('span', { class: 'from' }, sourceNames(job).join(', ')),
     job.flag && h('span', { class: 'flag' }, job.flag),
-    because && h('span', { class: 'because' }, [job.industry && `${job.industry}.`, rating.why].filter(Boolean).join(' '))));
+    rating?.match != null && h('span', { class: 'because' }, [job.industry && `${job.industry}.`, rating.why].filter(Boolean).join(' '))));
 }
 
 let kind = '';

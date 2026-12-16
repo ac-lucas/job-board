@@ -46,7 +46,7 @@ layoffs_since: null           # e.g. 2021-12-01
 # ---- Recommended ----
 # The formula behind Recommended, on every job. Each starts at 4 out of 10. "points" are added for
 # likes (3 at most in total) and taken off for dislikes. "mentions" is how often the words have to
-# come up, once if left out. "title_only: true" looks at nothing but the title. A * at the end of
+# come up, once if left out. "hide: true" on a dislike takes those jobs off the list. "title_only: true" looks at nothing but the title. A * at the end of
 # a word takes any ending. Run ./jobs refresh after a change.
 fit:
   years: 4                    # Posts asking for this many or fewer gain points. Each year past it costs half of one

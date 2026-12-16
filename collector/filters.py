@@ -4,6 +4,7 @@ from datetime import date
 
 from . import facts as read, normalize as n
 from .geo import miles, places
+from .score import found
 
 NEAR = 25  # miles around each place in search_locations
 
@@ -99,6 +100,10 @@ def check(job, prefs, today=None, still_open=False, layoff=None):
 
     if prefs["no_startups"] and company not in prefs.get("tracked", ()) and company not in prefs["not_startups"] and (sign := n.startup_sign(title, text)):
         no.append(("startup", f"Startup, going by “{sign}”"))
+
+    for name, topic in prefs["fit"]["dislikes"].items():
+        if topic["hide"] and found(topic, title, text):
+            no.append(("dislike", name))
 
     if prefs["no_consulting"] and company not in prefs.get("tracked", ()) and (sign := n.consulting_sign(title, text)):
         no.append(("consulting", f"Consulting, going by “{sign}”"))

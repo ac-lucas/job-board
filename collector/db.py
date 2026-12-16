@@ -105,9 +105,9 @@ def find_match(db, job, keys):
     return None
 
 
-def _same_text(a, b):
+def _same_text(a, b, enough=95):
     a, b = (re.sub(r"\W+", " ", t)[:5000] for t in (a, b))  # boards keep different bullets and line breaks
-    return min(len(a), len(b)) > 400 and fuzz.ratio(a, b) >= 95
+    return min(len(a), len(b)) > 400 and fuzz.ratio(a, b) >= enough
 
 
 def _other_city(db, row, job):
@@ -119,13 +119,53 @@ def _other_city(db, row, job):
 
 
 def _gather_places(db, job_id):
-    """A job's location is every city its main source posted it in."""
+    """A job's location is every city its main source posted it in, and cities only another board has."""
     job = db.execute("SELECT source, location, company_key, title_key FROM jobs WHERE id = ?", (job_id,)).fetchone()
     posted = db.execute("SELECT location FROM job_sources WHERE job_id = ? AND source = ? ORDER BY first_seen_at, rowid", (job_id, job["source"]))
-    location = "; ".join(dict.fromkeys(part.strip() for r in posted for part in r["location"].split(";") if part.strip()))
+    cities = list(dict.fromkeys(part.strip() for r in posted for part in r["location"].split(";") if part.strip()))
+    for r in db.execute("SELECT location FROM job_sources WHERE job_id = ? AND source != ? ORDER BY first_seen_at, rowid", (job_id, job["source"])):
+        for part in map(str.strip, r["location"].split(";")):
+            key = n.location_key(part)
+            if any(p.city for p in n.places(part)) and "remote" not in key and cities and not any(_same_place(key, n.location_key(c)) for c in cities):
+                cities.append(part)
+    location = "; ".join(cities)
     if location and location != job["location"]:
         key = n.location_key(location)
         db.execute("UPDATE jobs SET location = ?, location_key = ?, dedupe_key = ? WHERE id = ?", (location, key, f"{job['company_key']}|{job['title_key']}|{key}", job_id))
+
+
+def merge_copies(db):
+    """Joins openings that turned out to be one: posted once per city, or on several boards that each tell only part. → how many."""
+    merged, groups = 0, {}
+    for row in db.execute("SELECT * FROM jobs WHERE hard_filter_pass = 1 AND probably_closed = 0"):
+        groups.setdefault((row["company_key"], row["title_key"]), []).append(row)
+    plain = lambda title: re.sub(r"\W+", " ", title.lower()).strip()
+    picked = lambda j: j["status"] not in ("new", "seen")
+    for group in groups.values():
+        # What you marked stays, then the company's own post, then the fullest one
+        group.sort(key=lambda j: (not picked(j), j["source"] not in OFFICIAL, not j["description"], j["ai_rated_at"] is None, j["first_seen_at"], j["id"]))
+        while group:
+            keep, rest = group[0], []
+            for other in group[1:]:
+                level, both = keep["title_level"] == other["title_level"], keep["description"] and other["description"]
+                same = _same_text(keep["description"], other["description"], 90 if level else 97) if both else plain(keep["title"]) == plain(other["title"])
+                if not same or (picked(keep) and picked(other)) or (keep["work_mode"] and other["work_mode"] and keep["work_mode"] != other["work_mode"]):
+                    rest.append(other)
+                    continue
+                if not keep["description"]:
+                    db.execute("UPDATE jobs SET description = ? WHERE id = ?", (other["description"], keep["id"]))
+                if keep["ai_rated_at"] is None and other["ai_rated_at"]:
+                    db.execute("UPDATE jobs SET ai_score = ?, ai_reason = ?, ai_rated_at = ?, ai_facts = ? WHERE id = ?", (*(other[k] for k in ("ai_score", "ai_reason", "ai_rated_at", "ai_facts")), keep["id"]))
+                if keep["status"] == "new" and other["status"] == "seen":
+                    db.execute("UPDATE jobs SET status = 'seen' WHERE id = ?", (keep["id"],))
+                db.execute("UPDATE jobs SET first_seen_at = MIN(first_seen_at, ?) WHERE id = ?", (other["first_seen_at"], keep["id"]))
+                db.execute("UPDATE job_sources SET job_id = ? WHERE job_id = ?", (keep["id"], other["id"]))
+                db.execute("DELETE FROM jobs WHERE id = ?", (other["id"],))
+                _gather_places(db, keep["id"])
+                merged += 1
+            group = rest
+    db.commit()
+    return merged
 
 
 def save(db, job, at=None):

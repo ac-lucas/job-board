@@ -102,6 +102,9 @@ def finish(db, prefs, summary):
     """Filters, then scores. Also what ./jobs refresh does on its own."""
     summary["rejected"] = store.refilter(db, prefs)
     db.commit()
+    if store.merge_copies(db):
+        summary["rejected"] = store.refilter(db, prefs)
+        db.commit()
     if prefs["max_layoff_percent"]:  # only for companies whose jobs got this far
         found = layoffs.update(db, [r[0] for r in db.execute("SELECT DISTINCT company FROM jobs WHERE hard_filter_pass = 1")])
         if isinstance(found, str):

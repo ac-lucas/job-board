@@ -113,7 +113,7 @@ def check_prefs(prefs):
         for name, topic in (fit[side] or {}).items():
             if not isinstance(topic, dict) or not isinstance(topic.get("words"), list) or not topic["words"] or not isinstance(topic.get("points"), (int, float)):
                 raise SettingsError(f'fit in preferences.yaml: "{name}" needs points and a list of words, like {{points: 1, words: ["prototyp*"]}}')
-        fit[side] = {str(name): {"mentions": 1, "title_only": False, **topic, "words": [str(w) for w in topic["words"]]} for name, topic in (fit[side] or {}).items()}
+        fit[side] = {str(name): {"mentions": 1, "title_only": False, "hide": False, **topic, "words": [str(w) for w in topic["words"]]} for name, topic in (fit[side] or {}).items()}
     return prefs
 
 

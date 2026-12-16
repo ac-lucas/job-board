@@ -426,6 +426,32 @@ class Reading(unittest.TestCase):
             correct(mode="sometimes")
 
 
+class Copies(unittest.TestCase):
+    def listed(self, *jobs, marks=()):
+        db = store.connect(":memory:")
+        for i, changes in enumerate(jobs):
+            store.save(db, job(source_job_id=str(i), **changes))
+        for status, place in marks:
+            db.execute("UPDATE jobs SET status = ? WHERE location = ?", (status, place))
+        run.finish(db, prefs(max_age_days=None, fit=Scores.fit), {"at": ""})
+        return [(r["location"], r["status"]) for r in db.execute("SELECT * FROM jobs WHERE hard_filter_pass = 1 ORDER BY location")]
+
+    def test_merging(self):
+        text, other = "You will design maps for hikers. " * 40, "Quite another job, about trains and their timetables. " * 30
+        chicago, austin = {"source": "indeed", "location": "Chicago, IL"}, {"source": "glassdoor", "location": "Austin, TX"}
+        self.assertEqual(self.listed(chicago | {"description": text}, austin | {"description": text + "Apply now."}), [("Chicago, IL; Austin, TX", "new")])
+        self.assertEqual(self.listed(chicago | {"description": text}, austin | {"description": ""}), [("Chicago, IL; Austin, TX", "new")])
+        self.assertEqual(len(self.listed(chicago | {"description": text}, austin | {"description": other})), 2)
+        self.assertEqual(len(self.listed(chicago | {"description": text}, austin | {"description": "", "title": "Senior Product Designer"})), 2)
+        self.assertEqual(len(self.listed(chicago | {"description": text, "title": "Product Designer III"}, austin | {"description": "", "title": "Senior Product Designer"})), 2)
+        self.assertEqual(self.listed(chicago | {"description": text}, austin | {"description": text + "Apply now."}, marks=[("saved", "Austin, TX")]), [("Austin, TX; Chicago, IL", "saved")])
+
+    def test_hidden_dislikes(self):
+        ads = lambda hide: prefs(fit={"dislikes": {"Works on ads": {"points": 6, "words": ["ads"], "mentions": 2, "hide": hide}}})
+        self.assertEqual(why(ads(True), description="Design ads. More ads."), ["dislike"])
+        self.assertEqual(why(ads(False), description="Design ads. More ads."), [])
+
+
 class Consulting(unittest.TestCase):
     def test_consulting(self):
         for text, expected in {"Acme is a consulting company specializing in federal clients.": True, "One of the largest IT and business consulting services firms.": True, "We're not your typical consultants.": True,

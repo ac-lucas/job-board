@@ -24,10 +24,11 @@ class DigestError(Exception):
 
 
 def new_jobs(db, wants, since):
-    """Jobs that arrived since then and haven't been opened, best match first."""
+    """Jobs that arrived since then and haven't been opened, in the same order as Recommended on the website."""
     rows = db.execute("SELECT * FROM jobs WHERE hard_filter_pass = 1 AND probably_closed = 0 AND status = 'new' AND first_seen_at >= ?", (since,))
     ranked = [(match(j, wants, j["score"])[0], j) for j in rows]
-    return [j for _, j in sorted(ranked, key=lambda r: (-r[0], r[1]["company"], r[1]["title"]))]
+    ranked.sort(key=lambda r: r[1]["date_posted"] or r[1]["first_seen_at"], reverse=True)  # newest first when the match is equal
+    return [j for _, j in sorted(ranked, key=lambda r: (-r[0], -(r[1]["score"] if r[1]["score"] is not None else -1)))]
 
 
 def _place(job):
@@ -57,8 +58,9 @@ def write(jobs, to):
 <div>{escape(pay)}</div><div style="{gray}">{escape(place)}</div></td></tr>''')
     mail = EmailMessage()
     mail["Subject"], mail["From"], mail["To"] = f"{count}, {date.today():%a %b} {date.today().day}", formataddr(("Job board", to)), to
-    mail.set_content("\n\n".join([*text, f"Job board: {SITE}"]))
+    mail.set_content("\n\n".join(["Best match first", *text, f"Job board: {SITE}"]))
     mail.add_alternative(f'''<div style="max-width:640px;font:15px/1.4 -apple-system,Helvetica,Arial,sans-serif;color:#141414">
+<p style="margin:0;padding:0 0 12px;{gray}">Best match first</p>
 <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font:inherit">{"".join(rows)}</table>
 <p style="margin:0;padding:16px 0;border-top:1px solid #ddd"><a href="{SITE}" style="color:#141414;font-weight:bold">Open job board</a></p></div>''', subtype="html")
     return mail

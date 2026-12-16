@@ -142,8 +142,7 @@ class Filters(unittest.TestCase):
             (["age"], {}, {"date_posted": "2026-11-01"}),
             (["words"], {"must_have_keywords": ["Sketch"]}, {"description": long}),
             ([], {"must_have_keywords": ["figma"]}, {"description": long}),
-            (["words"], {"dealbreaker_keywords": ["figma"]}, {"description": long}),
-        ]:
+            (["words"], {"dealbreaker_keywords": ["figma"]}, {"description": long}),, ("In this fixed-term role, you will design.", True)]:
             self.assertEqual(why(prefs(**p), **changes), expected, (p, changes))
 
     def test_blank_settings_filter_nothing_but_titles(self):

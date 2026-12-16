@@ -13,7 +13,7 @@ def fetch(trip):
 def _company(s, company, prefs):
     base = f"https://api.smartrecruiters.com/v1/companies/{company['token']}/postings"
     found = {}
-    for title in titles(prefs):
+    for title in [*titles(prefs), *(["designer", "design"] if company["titles"] else [])]:  # its own titles are patterns, so search wide
         offset, total = 0, 1
         while offset < min(total, 1000):
             page = read(s.get(base, params={"q": title, "limit": 100, "offset": offset}, timeout=40))

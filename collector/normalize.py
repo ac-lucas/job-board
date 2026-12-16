@@ -140,7 +140,7 @@ def job_type(text):
 
 CONTRACT = re.compile(r"\b(?:this|the) (?:is|role is|position is|job is)(?: an?)? (?:[\w-]+[, -]+){0,4}(?:contract|temporary|freelance|fixed[- ]term)\b(?! (?:negotiation|management))"
                       r"|\b\d+[- ]?(?:\+ )?months? (?:\w+ ){0,2}(?:contract|assignment|engagement)\b|\b(?:contract|assignment) (?:length|duration|term)\b"
-                      r"|\b(?:job|employment|position|contract) type\W{1,4}(?:contract|temporary|freelance|w-?2 contract|1099)|\bcontract[- ]to[- ]hire\b|\|\s*contract\s*\||\b(?:w-?2|1099|c2c) (?:contract|only)\b", re.I)
+                      r"|\b(?:job|employment|position|contract) type\W{1,4}(?:contract|temporary|freelance|w-?2 contract|1099)|\bcontract[- ]to[- ]hire\b|\|\s*contract\s*\||\bfixed[- ]term (?:role|position|contract|job|opportunity|employment)\b|\b(?:w-?2|1099|c2c) (?:contract|only)\b", re.I)
 
 
 DRUG_TEST = re.compile(r"\b(?:drug|substance)(?:[ -](?:and|&|/)[ -]?alcohol|/alcohol)?[ -](?:abuse )?(?:test|screen)(?:s|ing)?\b", re.I)

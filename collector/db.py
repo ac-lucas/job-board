@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   date_posted TEXT, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
   probably_closed INTEGER NOT NULL DEFAULT 0,
   hard_filter_pass INTEGER, reject_kind TEXT, reject_reason TEXT,
-  score INTEGER, score_reason TEXT, score_flags TEXT, scored_at TEXT,
+  score INTEGER, score_reason TEXT, score_flags TEXT, score_industry TEXT, scored_at TEXT,
   status TEXT NOT NULL DEFAULT 'new', notes TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS jobs_key ON jobs (dedupe_key);
@@ -55,6 +55,8 @@ def connect(path=None):
     db = sqlite3.connect(path or DATA / "jobs.db")
     db.row_factory = sqlite3.Row
     db.executescript("PRAGMA foreign_keys = ON;" + SCHEMA)
+    if "score_industry" not in {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}:  # made before it was added
+        db.execute("ALTER TABLE jobs ADD COLUMN score_industry TEXT")
     return db
 
 

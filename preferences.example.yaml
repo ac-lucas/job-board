@@ -16,6 +16,7 @@ search_titles: []             # What to type into the job boards. Blank: uses ti
 # ---- Place ----
 country: ""                   # e.g. "US" filters out jobs that are only in other countries. Blank: job boards still search the US
 search_locations: []          # e.g. ["Chicago, IL", "Remote"]
+also_search: []               # Places to search the job boards for as well, e.g. ["Ohio", "Remote"]. Doesn't filter anything out
 home_location: ""             # e.g. "Chicago, IL"
 commute_radius_miles: null    # From home, for hybrid and onsite jobs
 remote_ok: true
@@ -32,6 +33,10 @@ keep_older_if_open: true      # Older ones stay while the company's own page sti
 must_have_keywords: []        # The description has to contain all of these
 dealbreaker_keywords: []      # The description can't contain any of these
 company_blocklist: []         # "Acme*" also blocks "Acme Studios". Or by reason: {"Layoffs": ["Acme"], "Private equity": ["Bolt"]}
+too_many_years: null          # e.g. 10: filters out posts that ask for 10 years of experience or more
+no_drug_tests: false          # true: filters out posts that mention a drug test or screening
+no_startups: false            # true: filters out companies whose own post says they're small and early: seed or Series A, a founding role, under 200 people
+not_startups: []              # Companies that filter gets wrong
 max_layoff_percent: null      # e.g. 5: filters out companies that laid off 5% or more at once, says Layoffs.fyi. Companies in companies.yaml are exempt
 layoffs_since: null           # e.g. 2021-12-01
 
@@ -39,6 +44,14 @@ layoffs_since: null           # e.g. 2021-12-01
 # What you want in a role, team, company and product area, and what you don't.
 # Scores stay off until this is filled in.
 profile: ""
+
+# ---- Recommended ----
+# The jobs at the top of the list. Fit counts for 50%, place 30% and industry 20%.
+recommend:
+  places: []                  # e.g. ["Remote", "Illinois"]
+  big_cities: false           # true: bigger US cities count too, a little less
+  industries: {}              # Claude recognizes these by name. Companies are optional: {"Music": ["Acme Records"]}
+  never: []                   # Companies to never recommend, such as your own
 
 # ---- Collecting ----
 job_boards: ["indeed", "linkedin", "google", "zip_recruiter", "glassdoor"]

@@ -80,6 +80,9 @@ def check(job, prefs, today=None, still_open=False, layoff=None):
     if limit and layoff and layoff[0] * 100 >= limit and company not in prefs.get("tracked", ()):
         no.append(("layoffs", f"Laid off {layoff[0]:.0%} in {date.fromisoformat(layoff[1]):%B %Y}, says Layoffs.fyi"))
 
+    if prefs["no_startups"] and company not in prefs.get("tracked", ()) and company not in prefs["not_startups"] and (sign := n.startup_sign(title, text)):
+        no.append(("startup", f"Startup, going by “{sign}”"))
+
     # Where it is
     home_country = next((p.country for p in places(str(prefs["country"]))), "US")
     named = {p.country for p in places(job["location"]) if p.country}
@@ -111,6 +114,10 @@ def check(job, prefs, today=None, still_open=False, layoff=None):
         no.append(("level", f"Level is {level}"))
     elif level and level in prefs["seniority_exclude"]:
         no.append(("level", f"Level is {level}"))
+    if prefs["too_many_years"] and (years := n.years_required(text)) >= prefs["too_many_years"]:
+        no.append(("years", f"Wants {years} years of experience"))
+    if prefs["no_drug_tests"] and (words := n.drug_test(text)):
+        no.append(("drugs", f"Requires a {words.lower()}" if words.lower().endswith(("test", "screen")) else f"Mentions {words.lower()}"))
     if job["job_type"] and prefs["job_types"] and job["job_type"] not in prefs["job_types"]:
         no.append(("type", {"fulltime": "Full-time", "parttime": "Part-time"}.get(job["job_type"], job["job_type"].capitalize())))
     if prefs["max_age_days"] and not (still_open and prefs["keep_older_if_open"]):

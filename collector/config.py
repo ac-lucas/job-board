@@ -73,8 +73,8 @@ def load_prefs():
 
 
 def check_prefs(prefs):
-    for name in ("titles_include", "titles_exclude", "search_titles", "search_locations", "seniority_include", "seniority_exclude",
-                 "job_types", "must_have_keywords", "dealbreaker_keywords", "job_boards"):
+    for name in ("titles_include", "titles_exclude", "search_titles", "search_locations", "also_search", "seniority_include", "seniority_exclude",
+                 "job_types", "must_have_keywords", "dealbreaker_keywords", "not_startups", "job_boards"):
         value = prefs[name] = prefs[name] or []
         if isinstance(value, str):
             prefs[name] = [value]
@@ -91,7 +91,7 @@ def check_prefs(prefs):
         wrong = [v for v in prefs[name] if v not in allowed]
         if wrong:
             raise SettingsError(f"{name} in preferences.yaml: {', '.join(wrong)} isn't one of {', '.join(allowed)}")
-    for name in ("salary_min_annual", "commute_radius_miles", "max_age_days", "max_layoff_percent", "notify_score", "results_per_search"):
+    for name in ("salary_min_annual", "commute_radius_miles", "max_age_days", "too_many_years", "max_layoff_percent", "notify_score", "results_per_search"):
         if prefs[name] is not None and not isinstance(prefs[name], (int, float)):
             raise SettingsError(f"{name} in preferences.yaml has to be a plain number, like 120000")
     blocked = prefs["company_blocklist"] or {}
@@ -100,6 +100,10 @@ def check_prefs(prefs):
     if not all(isinstance(names, list) for names in blocked.values()):
         raise SettingsError('company_blocklist in preferences.yaml has to be a list, or lists by reason, like {"Layoffs": ["Acme"]}')
     prefs["company_blocklist"] = {str(why): [str(c) for c in names] for why, names in blocked.items()}
+    prefs["not_startups"] = {company_key(c) for c in prefs["not_startups"]}
+    wants = prefs["recommend"] = {"places": [], "big_cities": False, "industries": {}, "never": [], **(prefs["recommend"] or {})}
+    if not isinstance(wants["industries"], dict) or not isinstance(wants["places"], list) or not isinstance(wants["never"], list):
+        raise SettingsError("recommend in preferences.yaml has to look like the one in preferences.example.yaml")
     needs = prefs["title_needs"] = prefs["title_needs"] or {}
     if not isinstance(needs, dict) or not all(isinstance(v, list) and v for v in needs.values()):
         raise SettingsError('title_needs in preferences.yaml has to look like {"design engineer": ["figma", "react"]}')

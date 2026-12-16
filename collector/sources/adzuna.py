@@ -19,7 +19,7 @@ def fetch(trip):
     s, jobs = session(), {}
     country = next((p.country for p in places(str(trip.prefs["country"]))), "US").lower()
     for title in titles(trip.prefs):
-        for where in trip.prefs["search_locations"] or [""]:
+        for where in trip.prefs["search_locations"] or ["", *trip.prefs["also_search"]]:
             remote = is_remote(where)
             for page in range(1, 5 if trip.backfill else 3):
                 params = {"app_id": os.environ["ADZUNA_APP_ID"], "app_key": os.environ["ADZUNA_APP_KEY"], "results_per_page": 50, "sort_by": "date",

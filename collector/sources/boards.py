@@ -33,7 +33,7 @@ def fetch(trip, site):
     oldest = prefs["max_age_days"]  # older posts on a board can't be confirmed as open, so don't ask for them
     backfill = [h for h in BACKFILL if not oldest or (h and h <= oldest * 24)] or [oldest * 24]
     for title in titles(prefs):
-        for where in prefs["search_locations"] or [""]:
+        for where in prefs["search_locations"] or ["", *prefs["also_search"]]:
             for hours in backfill if trip.backfill else [trip.hours]:
                 remote = is_remote(where)
                 # Indeed takes only one of hours_old, job_type+is_remote and easy_apply, so

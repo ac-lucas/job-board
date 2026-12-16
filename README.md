@@ -22,7 +22,7 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
          ".write": "auth.uid === 'YOUR_ID'"
        }
 
-4. Put the job titles you want in `titles_include` in `preferences.yaml`. The other filters are optional and start blank. Scores need the `profile` section and an `ANTHROPIC_API_KEY` in `.env`.
+4. Put the job titles you want in `titles_include` in `preferences.yaml`. The other filters are optional and start blank. Ratings for the Recommended section need the `profile` section and an `ANTHROPIC_API_KEY` in `.env`.
 5. Add companies to check every day, one at a time. Without any, only the job boards are used:
 
        ./jobs add https://company.com/careers
@@ -55,7 +55,8 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
 - `collector/sources/`: one file per source. `page.py` reads a plain list of links on any careers page. `boards.py` covers the big job boards, through [JobSpy](https://github.com/speedyapply/JobSpy)
 - `collector/normalize.py`: pay, level, remote or hybrid, and the keys for matching duplicates
 - `collector/layoffs.py`: looks up new companies on Layoffs.fyi, once a month each
-- `collector/filters.py`, `collector/score.py`: the hard filters, then the score from Claude
+- `collector/filters.py`: the hard filters
+- `collector/score.py`, `collector/match.py`: how well the work fits, rated by Claude, then weighed with place and industry for the Recommended section
 - `collector/db.py`: what's stored in `data/jobs.db`
 - `collector/firebase.py`: what's sent to Firebase, under `jobs`
 - `docs/`: the website. GitHub Pages serves this folder

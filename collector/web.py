@@ -7,7 +7,7 @@ from threading import Thread
 from urllib.parse import urlparse
 
 from . import db as store
-from .config import ROOT, save_env
+from .config import ROOT, load_prefs, save_env
 from .firebase import payload
 
 PORT = 8791
@@ -53,7 +53,7 @@ class Handler(SimpleHTTPRequestHandler):
             db = store.connect()
             last = db.execute("SELECT summary FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()
             marks = {r["id"]: {"status": r["status"], "notes": r["notes"]} for r in db.execute("SELECT id, status, notes FROM jobs WHERE status != 'new' OR notes != ''")}
-            return self._send(json.dumps(payload(db, json.loads(last[0]) if last else None) | {"triage": marks}), "application/json")
+            return self._send(json.dumps(payload(db, json.loads(last[0]) if last else None, load_prefs()["recommend"]) | {"triage": marks}), "application/json")
         return super().do_GET()
 
     def do_POST(self):

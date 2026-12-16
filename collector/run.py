@@ -66,7 +66,7 @@ def run(backfill=False, only=None, sync=True):
         print("Filtered out: " + ", ".join(f"{k} {v}" for k, v in sorted(summary["rejected"].items(), key=lambda x: -x[1])))
     if cloud:
         try:
-            cloud.push(payload(db, summary))
+            cloud.push(payload(db, summary, prefs["recommend"]))
             print("Sent to Firebase.")
         except FirebaseError as err:
             summary["sync"] = str(err)
@@ -113,12 +113,12 @@ def finish(db, prefs, summary):
     summary["new_passing"] = count("first_seen_at >= ?", summary["at"])
 
 
-def refresh(again=False):
+def refresh(again=False, sync=True):
     """Re-applies preferences.yaml to the stored jobs and sends the result, without collecting."""
     prefs, db = config.load_prefs(), store.connect()
     last = db.execute("SELECT summary FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()
     summary = json.loads(last[0]) if last else {"at": store.now(), "sources": {}, "new": 0}
-    cloud = Firebase() if os.environ.get("FIREBASE_REFRESH_TOKEN") else None
+    cloud = Firebase() if sync and os.environ.get("FIREBASE_REFRESH_TOKEN") else None
     if cloud:
         cloud.pull(db)
     if again:
@@ -126,7 +126,7 @@ def refresh(again=False):
     finish(db, prefs, summary)
     print(f"{summary['passing']} in the list, {summary['scoring']['scored']} scored.")
     if cloud:
-        cloud.push(payload(db, summary))
+        cloud.push(payload(db, summary, prefs["recommend"]))
         print("Sent to Firebase.")
 
 

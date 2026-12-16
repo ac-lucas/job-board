@@ -14,8 +14,9 @@ from collector import config, db as store, filters, firebase, layoffs, run, scor
 from collector.config import ROOT, SettingsError, check_prefs
 from collector.detect import candidates
 from collector.geo import areas, places
+from collector.match import match
 from collector.sources import page
-from collector.normalize import Job, annual, company_key, dedupe_key, is_contract, must_be_in, salary_from_text, seniority, title_key, to_text, work_mode
+from collector.normalize import Job, annual, company_key, dedupe_key, drug_test, is_contract, must_be_in, salary_from_text, seniority, startup_sign, title_key, to_text, work_mode, years_required
 
 TODAY = date(2026, 12, 15)
 
@@ -69,6 +70,7 @@ class Facts(unittest.TestCase):
         for expected, args in [
             ("hybrid", ("Product Designer", "Remote", "We ask for 3 days a week in our SF office.", "remote")),
             ("hybrid", ("Product Designer", "New York", "This is a hybrid role.", "")),
+            ("onsite", ("Product Designer", "New York", "Remote or hybrid work arrangements are not available for this role.", "remote")),
             ("hybrid", ("Product Designer", "New York", "You will be in the office 2-3 days per week.", "")),
             ("remote", ("Product Designer", "Remote - US", "Build hybrid cloud tools.", "")),
             ("remote", ("Product Designer", "New York; United States", "Held from one of our hubs or remotely in the United States.", "")),
@@ -186,6 +188,44 @@ class Filters(unittest.TestCase):
         with mock.patch.object(config, "_yaml", lambda name: (yaml.safe_load("- {name: Yes, ats: greenhouse, token: acme}"), None)):
             with self.assertRaises(SettingsError):
                 config.load_companies()
+
+
+class Dealbreakers(unittest.TestCase):
+    def test_years(self):
+        for text, expected in {"10+ years of professional design experience": 10, "At least 10 years of experience": 10, "18 years of relevant experience without a degree": 18, "8–10+ years of product design experience": 8, "6 to 10+ years of experience": 6,
+                               "For nearly 20 years, we've built experiences": 0, "10+ years of overall professional experience preferred": 0, "Our 15 years of experience": 0, "10+ years designing apps": 10, "10+ years in product design, including SaaS": 10, "a 10 year plan": 0, "3-5 years of experience. Vest over 10 years.": 3}.items():
+            self.assertEqual(years_required(text), expected, text)
+        self.assertEqual(why(prefs(too_many_years=10), description="10+ years of design experience. " * 30), ["years"])
+
+    def test_drug_tests(self):
+        for text, expected in {"conditioned upon the successful completion of a drug screen": True, "must pass a pre-employment drug test": True, "drug and alcohol testing": True, "We do not require a drug test.": False, "prescription drug coverage": False,
+                               "a drug-free workplace": False, "drug discovery": False, "a background check and drug/alcohol screening": True}.items():
+            self.assertEqual(bool(drug_test(text)), expected, text)
+
+
+class Recommended(unittest.TestCase):
+    def test_match(self):
+        wants = prefs(recommend={"places": ["Remote", "Ohio"], "big_cities": True, "industries": {"Music": ["Acme"]}, "never": ["Mine"]})["recommend"]
+        rate = lambda **c: match({"company": "Other", "location": "", "work_mode": "", "score": 8, "score_industry": "", **c}, wants)
+        self.assertEqual(rate(work_mode="remote", location="Boise, ID"), (70, ""))
+        self.assertEqual(rate(location="Dayton, OH, USA"), (70, ""))
+        self.assertEqual(rate(location="Brooklyn, NY"), (61, ""))
+        self.assertEqual(rate(location="Boise, ID"), (46, ""))
+        self.assertEqual(rate(company="Acme Inc", location="Brooklyn, NY"), (81, "Music"))
+        self.assertEqual(rate(score_industry="Music", location="Brooklyn, NY", score=None), (66, "Music"))
+        self.assertEqual(rate(company="Mine"), (0, ""))
+
+
+class Startups(unittest.TestCase):
+    def test_signs(self):
+        for text, expected in {"We’ve raised over $14M in funding.": True, "We closed a Series A led by Acme": True, "We're 30 people in New York": True, "about 80 employees": True, "As our founding designer, you": True, "You'll be our second product designer": True,
+                               "We're a seed-stage company": True, "We've raised $230 million": False, "a $5.8B valuation": False, "Backed by Acme Ventures": False, "Equity in a rapidly growing startup": False, "Experience at an early-stage startup": False,
+                               "Experience at a Series A to C company": False, "a team of more than 22,000 employees": False, "more than 800 people": False, "You've raised the design bar": False}.items():
+            self.assertEqual(bool(startup_sign("Product Designer", text)), expected, text)
+        self.assertTrue(startup_sign("Founding Brand Designer", ""))
+        p = prefs(no_startups=True, not_startups=["Acme Inc"])
+        self.assertEqual(why(p, company="Bolt", description="We are a seed-stage company. " * 40), ["startup"])
+        self.assertEqual(why(p, description="We are a seed-stage company. " * 40), [])
 
 
 class Layoffs(unittest.TestCase):
@@ -316,12 +356,19 @@ class Scores(unittest.TestCase):
         return result, dict(db.execute("SELECT * FROM jobs").fetchone())
 
     def test_score(self):
-        result, row = self.scored(self.client('{"score": 8, "reason": "Fits.", "flags": ["agency"]}'))
+        result, row = self.scored(self.client('{"score": 8, "reason": "Fits.", "industry": "Music", "flags": ["agency"]}'))
         self.assertEqual((result, row["score"], row["score_flags"]), ({"scored": 1}, 8, '["agency"]'))
 
     def test_bad_answer_twice(self):
         _, row = self.scored(self.client("nope", '{"score": 99, "reason": "", "flags": []}'))
         self.assertEqual((row["score"], len(self.asked)), (None, 2))
+
+    def test_no_key(self):
+        def create(**request):
+            raise TypeError("Could not resolve authentication method")
+        result, row = self.scored(SimpleNamespace(messages=SimpleNamespace(create=create)))
+        self.assertEqual((result["scored"], row["score"]), (0, None))
+        self.assertIn("ANTHROPIC_API_KEY", result["note"])
 
     def test_no_profile(self):
         db = store.connect(":memory:")

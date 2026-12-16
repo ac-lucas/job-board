@@ -129,12 +129,17 @@ def places(text):
 # Nearby cities count as one area in the website's location filter.
 HUBS = {"New York City": "New York", "San Francisco": "San Francisco Bay Area", "San Jose": "San Francisco Bay Area", "Los Angeles": "Los Angeles", "Chicago": "Chicago", "Boston": "Boston",
         "Seattle": "Seattle", "Washington, D.C.": "Washington, DC", "Austin": "Austin", "Dallas": "Dallas", "Denver": "Denver", "Atlanta": "Atlanta", "Miami": "Miami",
-        "Philadelphia": "Philadelphia", "San Diego": "San Diego", "Portland": "Portland, OR", "London": "London", "Paris": "Paris", "Berlin": "Berlin", "Toronto": "Toronto"}
+        "Philadelphia": "Philadelphia", "San Diego": "San Diego", "Portland": "Portland, OR", "Houston": "Houston", "Phoenix": "Phoenix", "Minneapolis": "Minneapolis", "London": "London", "Paris": "Paris", "Berlin": "Berlin", "Toronto": "Toronto"}
 
 
 @lru_cache
 def _hubs():
     return [(next(c for c in _cities()[city.lower()] if c.state or c.country != "US"), name) for city, name in HUBS.items()]
+
+
+def big_city(p):
+    """In or near one of the big US cities above."""
+    return bool(p.city) and p.country == "US" and any(hub.country == "US" and miles(p, hub) <= 40 for hub, _ in _hubs())
 
 
 @lru_cache(maxsize=20000)

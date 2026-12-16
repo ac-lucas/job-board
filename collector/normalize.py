@@ -140,7 +140,42 @@ def job_type(text):
 
 CONTRACT = re.compile(r"\b(?:this|the) (?:is|role is|position is|job is)(?: an?)? (?:[\w-]+[, -]+){0,4}(?:contract|temporary|freelance|fixed[- ]term)\b(?! (?:negotiation|management))"
                       r"|\b\d+[- ]?(?:\+ )?months? (?:\w+ ){0,2}(?:contract|assignment|engagement)\b|\b(?:contract|assignment) (?:length|duration|term)\b"
-                      r"|\b(?:job|employment|position|contract) type\W{1,4}(?:contract|temporary|freelance|w-?2 contract|1099)|\bcontract[- ]to[- ]hire\b|\b(?:w-?2|1099|c2c) (?:contract|only)\b", re.I)
+                      r"|\b(?:job|employment|position|contract) type\W{1,4}(?:contract|temporary|freelance|w-?2 contract|1099)|\bcontract[- ]to[- ]hire\b|\|\s*contract\s*\||\b(?:w-?2|1099|c2c) (?:contract|only)\b", re.I)
+
+
+DRUG_TEST = re.compile(r"\b(?:drug|substance)(?:[ -](?:and|&|/)[ -]?alcohol|/alcohol)?[ -](?:abuse )?(?:test|screen)(?:s|ing)?\b", re.I)
+NO_DRUG_TEST = re.compile(r"\b(?:no|not|without|don't|doesn't|never)\b[^.\n]{0,40}$", re.I)
+YEARS = re.compile(r"(?<![\d$.,])(\d{1,2})\s*(?:\+|(?:-|–|—|to)\s?\d{1,2}\s?\+?)?\s*(?:\(\w+\)\s*)?(?:or more |plus )?years?\b['’]?(?=[^.\n]{0,90}\b(?:experience|designing|design|ux)\b)(?![^.\n]{0,80}\bpreferred\b)", re.I)
+HISTORY = re.compile(r"\b(?:nearly|almost|past|last|we have|we've|our|founded|combined)\b[^.\n]{0,25}$", re.I)
+
+
+def drug_test(description):
+    """The words that say a drug test is part of getting hired, or ""."""
+    text = description or ""
+    m = next((m for m in DRUG_TEST.finditer(text) if not NO_DRUG_TEST.search(text[max(0, m.start() - 60):m.start()])), None)
+    return clean(m[0]) if m else ""
+
+
+def years_required(description):
+    """The most years of experience the posting asks for. A range counts from its low end."""
+    text = description or ""
+    return max((int(m[1]) for m in YEARS.finditer(text) if not HISTORY.search(text[max(0, m.start() - 40):m.start()])), default=0)
+
+
+# Small and early, not just venture-funded: big companies talk about their investors too.
+STARTUP = re.compile("|".join([
+    r"\bas (?:the|our|a) founding\b", r"\b(?:our|the|as) (?:first|second|only) (?:[\w-]+ ){0,2}designer\b", r"\b(?:pre-?seed|seed[- ](?:stage|funded|round))\b",
+    r"\b(?:our|raised an?|closed an?|an?) series [ab]\b(?! (?:to|through|or|and|-|–))[^.\n]{0,30}(?:led by|\$|round|company)", r"\braised (?:over |more than |about )?\$[1-4]?\d(?:\.\d+)?\s?(?:m\b|million)",
+    r"\b(?:we're|we are|about|around|only|just|~)\s?(?:a team of )?(?:\d{1,2}|1\d\d) (?:people|employees)\b", r"\b(?:join|we're|we are|as) an? early[- ]stage\b",
+]), re.I)
+
+
+def startup_sign(title, description):
+    """What gives a startup away in its own post, or ""."""
+    if m := re.search(r"\bfounding\b", title or "", re.I):
+        return m[0]
+    m = STARTUP.search((description or "").replace("’", "'"))
+    return clean(m[0])[:90] if m else ""
 
 
 def is_contract(description):
@@ -191,7 +226,7 @@ HYBRID = re.compile("|".join([
     r"\bhybrid[\s-]+(?:\w+[\s-]+)?(?:work|role|position|schedule|model|environment|set-?up|arrangement|policy|basis|opportunity|job|office|team|approach)\b",
     r"\b(?:work(?:ing)?|role|position|job) (?:is |will be |would be )?(?:a )?hybrid\b",
     r"\b(?:location|workplace|work) ?(?:type|model|arrangement|style)?\s*[:–-]\s*(?:\w+, )?hybrid\b",
-    r"\(hybrid\)",
+    r"\(hybrid\)", r"\bwork (?:solution|options?|arrangement|mode|setting)\s*:\s*hybrid\b",
     rf"\b{N}\s*(?:(?:-|–|to|or)\s*{N})?\s*\+?\s*days?\s*(?:a|per|each|/|every)\s*week,?\s*(?:in|at|from|on|working)\b[\s-]*(?:from )?(?:the |our |an |a )?(?:[\w-]+ ){{0,3}}(?:office|site|person|studio|hub|hq)",
     rf"\b{N}\s*(?:(?:-|–|to|or)\s*{N})?\s*\+?\s*days?\s*(?:in|on)[\s-]?(?:the[\s-]|our[\s-])?(?:office|site|person)",
     rf"\b(?:in[\s-](?:the[\s-]|our[\s-])?(?:\w+ )?office|on-?site|in[\s-]person)\b[^.\n]{{0,40}}\b{N}\s*(?:(?:-|–|to|or)\s*{N})?\s*\+?\s*(?:x|times|days?)\s*(?:a|per|each|/)\s*week",
@@ -200,10 +235,15 @@ REMOTE = re.compile(r"\b(?:fully|100%|completely|entirely) remote\b|\bremote[\s-
 ONSITE = re.compile(r"\b(?:this|the) (?:role|position|job) is (?:\w+ )?(?:based )?(?:on-?site|in[\s-]office|in[\s-]person)\b|\bon-?site (?:role|position|only)\b|\bnot (?:a )?remote\b|\bno remote\b|\bin[\s-]person (?:role|position|team|culture|company)\b", re.I)
 
 
+NOT_REMOTE = re.compile(r"\bremote\b[^.\n]{0,40}\b(?:is|are) not (?:available|offered|an option|possible|permitted|allowed)\b|\bno remote\b|\b100% (?:on-?site|in[\s-]office|in[\s-]person)\b", re.I)
+
+
 def work_mode(title, location, description, hint=""):
     """Our own call: remote, hybrid, onsite or "" when nothing says. A board's
     "remote" label loses to a description that asks for days in an office."""
     description = description or ""
+    if NOT_REMOTE.search(description):
+        return "onsite"
     said_remote = bool(REMOTE.search(description))
     if FIVE_DAYS.search(description) and not said_remote:
         return "onsite"

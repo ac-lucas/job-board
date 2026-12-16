@@ -100,6 +100,9 @@ def check(job, prefs, today=None, still_open=False, layoff=None):
     if prefs["no_startups"] and company not in prefs.get("tracked", ()) and company not in prefs["not_startups"] and (sign := n.startup_sign(title, text)):
         no.append(("startup", f"Startup, going by “{sign}”"))
 
+    if prefs["no_consulting"] and company not in prefs.get("tracked", ()) and (sign := n.consulting_sign(title, text)):
+        no.append(("consulting", f"Consulting, going by “{sign}”"))
+
     if why := read.of(job).get("skip"):
         no.append(("read", why))
 

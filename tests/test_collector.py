@@ -17,7 +17,7 @@ from collector.detect import candidates
 from collector.geo import areas, places
 from collector.match import match
 from collector.sources import page
-from collector.normalize import Job, annual, company_key, dedupe_key, drug_test, is_contract, must_be_in, office_days, salary_from_text, seniority, startup_sign, title_key, to_text, work_mode, years_asked, years_required
+from collector.normalize import Job, annual, company_key, consulting_sign, dedupe_key, drug_test, is_contract, must_be_in, office_days, salary_from_text, seniority, startup_sign, title_key, to_text, work_mode, years_asked, years_required
 
 TODAY = date(2026, 12, 15)
 
@@ -424,6 +424,15 @@ class Reading(unittest.TestCase):
         self.assertEqual(correct(skip="A test posting")["reject_reason"], "A test posting")
         with self.assertRaises(SettingsError):
             correct(mode="sometimes")
+
+
+class Consulting(unittest.TestCase):
+    def test_consulting(self):
+        for text, expected in {"Acme is a consulting company specializing in federal clients.": True, "One of the largest IT and business consulting services firms.": True, "We're not your typical consultants.": True,
+                               "Our software integrates with data and consulting partners.": False, "You have previous experience at a consulting firm.": False, "Work with consultants and vendors as needed.": False}.items():
+            self.assertEqual(bool(consulting_sign("UX Designer", text)), expected, text)
+        self.assertEqual(why(prefs(no_consulting=True), title="Product Designer, Consulting"), ["consulting"])
+        self.assertEqual(why(prefs(), title="Product Designer, Consulting"), [])
 
 
 class Years(unittest.TestCase):

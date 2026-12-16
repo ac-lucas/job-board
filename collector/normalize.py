@@ -198,6 +198,23 @@ def startup_sign(title, description):
     return clean(m[0])[:90] if m else ""
 
 
+# Firms that do projects for clients or the government. Companies that only mention consultants don't count.
+CONSULTING = re.compile("|".join([
+    r"\b(?:is|we are|we're|as) an? (?:[\w-]+,? ){0,5}consult(?:ing|ancy)(?: (?:firm|company|group|partner|agency))?\b", r"\bconsulting (?:firm|company|services)\b", r"\bconsulting role\b", r"\bnot your typical consultants\b", r"\bconsultant level\b",
+    r"\b(?:our|for|with|to|guiding) (?:federal|government) clients\b", r"\b(?:federal|government) contract(?:ing industry|or (?:that|serving|supporting|specializing))\b",
+]), re.I)
+NOT_CONSULTING = re.compile(r"\b(?:former|previous|prior|experience|background|worked|working)\b[^.\n]{0,60}$", re.I)
+
+
+def consulting_sign(title, description):
+    """What gives a consulting job away in its own post, or ""."""
+    if m := re.search(r"\bconsult(?:ant|ing)\b", title or "", re.I):
+        return m[0]
+    text = (description or "").replace("’", "'")
+    m = next((m for m in CONSULTING.finditer(text) if not NOT_CONSULTING.search(text[max(0, m.start() - 70):m.start()])), None)
+    return clean(m[0]) if m else ""
+
+
 def is_contract(description):
     return bool(CONTRACT.search(description or ""))
 

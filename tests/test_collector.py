@@ -10,12 +10,12 @@ from unittest import mock
 
 import yaml
 
-from collector import db as store, filters, firebase, run, score
+from collector import config, db as store, filters, firebase, layoffs, run, score
 from collector.config import ROOT, SettingsError, check_prefs
 from collector.detect import candidates
 from collector.geo import areas, places
 from collector.sources import page
-from collector.normalize import Job, annual, dedupe_key, is_contract, must_be_in, salary_from_text, seniority, title_key, to_text, work_mode
+from collector.normalize import Job, annual, company_key, dedupe_key, is_contract, must_be_in, salary_from_text, seniority, title_key, to_text, work_mode
 
 TODAY = date(2026, 12, 15)
 
@@ -181,6 +181,32 @@ class Filters(unittest.TestCase):
         for bad in ({"job_types": ["full-time"]}, {"titles_include": ["("]}, {"salary_min_annual": "120k"}):
             with self.assertRaises(SettingsError):
                 prefs(**bad)
+
+    def test_names_yaml_reads_as_true_need_quotes(self):
+        with mock.patch.object(config, "_yaml", lambda name: (yaml.safe_load("- {name: Yes, ats: greenhouse, token: acme}"), None)):
+            with self.assertRaises(SettingsError):
+                config.load_companies()
+
+
+class Layoffs(unittest.TestCase):
+    def test_blocklist_and_layoffs(self):
+        db = store.connect(":memory:")
+        for i, name in enumerate(["Acme Web Services, Inc.", "Bolt", "Cuts Co", "Small Cuts", "Old Cuts", "Followed"]):
+            store.save(db, job(source_job_id=str(i), company=name, title=f"Product Designer, Team {i}", description=f"{name} {i} " * 80))
+        for name, when, share in [("Cuts Co", "2023-02-08", .19), ("Small Cuts", "2023-02-08", .03), ("Old Cuts", "2020-05-01", .3), ("Followed", "2023-02-08", .19)]:
+            db.execute("INSERT INTO layoffs VALUES (?, '', ?, ?)", (company_key(name), when, share))
+        p = prefs(max_age_days=None, company_blocklist={"Layoffs": ["Acme*"], "Private equity": ["Bolt"]}, max_layoff_percent=5, layoffs_since="2021-12-01") | {"tracked": {"followed"}}
+        store.refilter(db, p)
+        self.assertEqual({r["company"]: r["reject_reason"] for r in db.execute("SELECT * FROM jobs")}, {
+            "Acme Web Services, Inc.": "Layoffs", "Bolt": "Private equity", "Cuts Co": "Laid off 19% in February 2023, says Layoffs.fyi", "Small Cuts": None, "Old Cuts": None, "Followed": None})
+
+    def test_unreachable_tracker_costs_nothing(self):
+        db = store.connect(":memory:")
+        with mock.patch.object(layoffs, "look_up", side_effect=ValueError):
+            self.assertIn("couldn't be reached", layoffs.update(db, ["Acme"]))
+        with mock.patch.object(layoffs, "look_up", return_value=[("2023-02-08", .19)]) as look, mock.patch.object(layoffs.time, "sleep"):
+            self.assertEqual((layoffs.update(db, ["Acme"]), layoffs.update(db, ["Acme, Inc."])), (1, 0))
+        self.assertEqual((look.call_count, layoffs.worst(db, "2021-12-01")), (1, {"acme": (.19, "2023-02-08")}))
 
 
 class Duplicates(unittest.TestCase):

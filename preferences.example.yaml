@@ -31,7 +31,9 @@ max_age_days: null            # Days since it was posted
 keep_older_if_open: true      # Older ones stay while the company's own page still lists them
 must_have_keywords: []        # The description has to contain all of these
 dealbreaker_keywords: []      # The description can't contain any of these
-company_blocklist: []
+company_blocklist: []         # "Acme*" also blocks "Acme Studios". Or by reason: {"Layoffs": ["Acme"], "Private equity": ["Bolt"]}
+max_layoff_percent: null      # e.g. 5: filters out companies that laid off 5% or more at once, says Layoffs.fyi. Companies in companies.yaml are exempt
+layoffs_since: null           # e.g. 2021-12-01
 
 # ---- Scoring ----
 # What you want in a role, team, company and product area, and what you don't.

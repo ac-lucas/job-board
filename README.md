@@ -54,9 +54,10 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
 
 - `collector/sources/`: one file per source. `page.py` reads a plain list of links on any careers page. `boards.py` covers the big job boards, through [JobSpy](https://github.com/speedyapply/JobSpy)
 - `collector/normalize.py`: pay, level, remote or hybrid, and the keys for matching duplicates
+- `collector/layoffs.py`: looks up new companies on Layoffs.fyi, once a month each
 - `collector/filters.py`, `collector/score.py`: the hard filters, then the score from Claude
 - `collector/db.py`: what's stored in `data/jobs.db`
 - `collector/firebase.py`: what's sent to Firebase, under `jobs`
 - `docs/`: the website. GitHub Pages serves this folder
 
-City list: [GeoNames](https://www.geonames.org), CC BY 4.0. Font: Schibsted Grotesk, OFL.
+Layoffs: [Layoffs.fyi](https://layoffs.fyi), free to use with attribution. City list: [GeoNames](https://www.geonames.org), CC BY 4.0. Font: Schibsted Grotesk, OFL.

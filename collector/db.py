@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS job_sources (
   PRIMARY KEY (source, source_job_id)
 );
 CREATE INDEX IF NOT EXISTS sources_job ON job_sources (job_id);
+CREATE TABLE IF NOT EXISTS layoffs (company_key TEXT NOT NULL, checked_at TEXT NOT NULL, date TEXT, share REAL);
 CREATE TABLE IF NOT EXISTS runs (started_at TEXT PRIMARY KEY, finished_at TEXT, mode TEXT, summary TEXT);
 """
 # Company pages are the original, so their details win over a job board's copy.
@@ -185,12 +186,12 @@ def mark_closed(db):
 
 def refilter(db, prefs):
     """Re-applies the filters to every stored job. → rejections by kind, for the log."""
-    from . import filters
-    counts, confirmed = {}, still_open(db)
+    from . import filters, layoffs
+    counts, confirmed, cuts = {}, still_open(db), layoffs.worst(db, prefs["layoffs_since"])
     for row in db.execute("SELECT * FROM jobs").fetchall():
         job = dict(row)
         facts = filters.derive(job) if filters.title_ok(job["title"], prefs, job["company"]) else {}
-        reasons = filters.check(job | facts, prefs, still_open=row["id"] in confirmed)
+        reasons = filters.check(job | facts, prefs, still_open=row["id"] in confirmed, layoff=cuts.get(row["company_key"]))
         if row["status"] in ("saved", "applied"):  # picked by hand: never drops off the list
             reasons = []
         facts |= {"hard_filter_pass": int(not reasons), "reject_kind": reasons[0][0] if reasons else None,

@@ -57,9 +57,10 @@ def _distance(job, prefs):
     return f"Too far: {job['location']}" + (f" ({nearest:,.0f} miles)" if nearest is not None else "")
 
 
-def check(job, prefs, today=None, still_open=False):
+def check(job, prefs, today=None, still_open=False, layoff=None):
     """→ a list of (kind, reason). Empty means the job passes.
-    still_open: the company's own page listed it when it was last checked."""
+    still_open: the company's own page listed it when it was last checked.
+    layoff: the company's biggest one, as (share of staff, date)."""
     today = today or date.today()
     title, text = job["title"], job["description"] or ""
     if not title_ok(title, prefs, job["company"]):
@@ -72,8 +73,12 @@ def check(job, prefs, today=None, still_open=False):
             no.append(("title", f"“{pattern}” job that doesn't mention {', '.join(words[:4])}…"))
             break
     company = n.company_key(job["company"])
-    if company and company in {n.company_key(c) for c in prefs["company_blocklist"]}:
-        no.append(("company", "Company is on your blocklist"))
+    for why, names in prefs["company_blocklist"].items():
+        if company and any(f"{company} ".startswith(n.company_key(c[:-1]) + " ") if c.endswith("*") else company == n.company_key(c) for c in names):
+            no.append(("company", why))
+    limit = prefs["max_layoff_percent"]
+    if limit and layoff and layoff[0] * 100 >= limit and company not in prefs.get("tracked", ()):
+        no.append(("layoffs", f"Laid off {layoff[0]:.0%} in {date.fromisoformat(layoff[1]):%B %Y}, says Layoffs.fyi"))
 
     # Where it is
     home_country = next((p.country for p in places(str(prefs["country"]))), "US")

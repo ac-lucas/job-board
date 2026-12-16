@@ -66,13 +66,15 @@ def load_prefs():
     if unknown:
         raise SettingsError(f"preferences.yaml has settings that don't exist: {', '.join(sorted(unknown))}")
     prefs = check_prefs({**defaults, **mine})
-    prefs["company_titles"] = {company_key(c["name"]): c["titles"] for c in load_companies() if c["titles"]}
+    companies = load_companies()
+    prefs["company_titles"] = {company_key(c["name"]): c["titles"] for c in companies if c["titles"]}
+    prefs["tracked"] = {company_key(c["name"]) for c in companies}
     return prefs
 
 
 def check_prefs(prefs):
     for name in ("titles_include", "titles_exclude", "search_titles", "search_locations", "seniority_include", "seniority_exclude",
-                 "job_types", "must_have_keywords", "dealbreaker_keywords", "company_blocklist", "job_boards"):
+                 "job_types", "must_have_keywords", "dealbreaker_keywords", "job_boards"):
         value = prefs[name] = prefs[name] or []
         if isinstance(value, str):
             prefs[name] = [value]
@@ -89,9 +91,15 @@ def check_prefs(prefs):
         wrong = [v for v in prefs[name] if v not in allowed]
         if wrong:
             raise SettingsError(f"{name} in preferences.yaml: {', '.join(wrong)} isn't one of {', '.join(allowed)}")
-    for name in ("salary_min_annual", "commute_radius_miles", "max_age_days", "notify_score", "results_per_search"):
+    for name in ("salary_min_annual", "commute_radius_miles", "max_age_days", "max_layoff_percent", "notify_score", "results_per_search"):
         if prefs[name] is not None and not isinstance(prefs[name], (int, float)):
             raise SettingsError(f"{name} in preferences.yaml has to be a plain number, like 120000")
+    blocked = prefs["company_blocklist"] or {}
+    if not isinstance(blocked, dict):
+        blocked = {"Company is on your blocklist": blocked}
+    if not all(isinstance(names, list) for names in blocked.values()):
+        raise SettingsError('company_blocklist in preferences.yaml has to be a list, or lists by reason, like {"Layoffs": ["Acme"]}')
+    prefs["company_blocklist"] = {str(why): [str(c) for c in names] for why, names in blocked.items()}
     needs = prefs["title_needs"] = prefs["title_needs"] or {}
     if not isinstance(needs, dict) or not all(isinstance(v, list) and v for v in needs.values()):
         raise SettingsError('title_needs in preferences.yaml has to look like {"design engineer": ["figma", "react"]}')
@@ -104,6 +112,8 @@ def load_companies():
     needs = {"greenhouse": ["token"], "lever": ["token"], "ashby": ["token"], "smartrecruiters": ["token"],
              "workday": ["tenant", "host", "site"], "apple": [], "page": ["url", "links", "proof"]}
     for c in mine or []:
+        if not isinstance(c.get("name"), str):  # YAML reads a bare On or Yes as true
+            raise SettingsError(f"companies.yaml: put quotes around the name in {c}")
         missing = [k for k in ["name", "ats", *needs.get(c.get("ats"), [])] if not c.get(k)]
         if missing or c["ats"] not in needs:
             raise SettingsError(f"companies.yaml: {c.get('name', c)} needs {', '.join(missing) or 'a known ats'}")

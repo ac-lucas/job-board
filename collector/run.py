@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from . import config, db as store, score
+from . import config, db as store, layoffs, score
 from .firebase import Firebase, FirebaseError, payload
 from .sources import Trip, all_sources
 
@@ -99,6 +99,12 @@ def finish(db, prefs, summary):
     """Filters, then scores. Also what ./jobs refresh does on its own."""
     summary["rejected"] = store.refilter(db, prefs)
     db.commit()
+    if prefs["max_layoff_percent"]:  # only for companies whose jobs got this far
+        found = layoffs.update(db, [r[0] for r in db.execute("SELECT DISTINCT company FROM jobs WHERE hard_filter_pass = 1")])
+        if isinstance(found, str):
+            print(f"  {found}")
+        summary["rejected"] = store.refilter(db, prefs)
+        db.commit()
     summary["scoring"] = score.run(db, prefs)
     if note := summary["scoring"].get("note"):
         print(f"  Scores: {note}")

@@ -50,9 +50,9 @@ def write(jobs, to):
     text, rows = [], []
     for job in jobs:
         link, place, pay, why = f"{SITE}#{job['id']}", _place(job), _pay(job), job["score_reason"] or ""
-        text.append("\n".join(filter(None, [f"{job['title']}, {job['company']}", f"{place} | {pay}", why, link])))
+        text.append("\n".join(filter(None, [f"{job['title']}, {job['company']}{' ⚑' if job['flag'] else ''}", f"{place} | {pay}", why, link])))
         rows.append(f'''<tr><td style="padding:14px 16px 14px 0;border-top:1px solid #ddd;vertical-align:top">
-<a href="{escape(link)}" style="color:#141414;text-decoration:none;font-size:16px;font-weight:bold">{escape(job["title"])}</a>
+<a href="{escape(link)}" style="color:#141414;text-decoration:none;font-size:16px;font-weight:bold">{escape(job["title"])}</a>{' <span title="Past layoffs" style="color:#c8102e">&#9873;</span>' if job["flag"] else ""}
 <div>{escape(job["company"])}</div>{f'<div style="{gray};padding-top:2px">{escape(why)}</div>' if why else ""}</td>
 <td style="padding:14px 0;border-top:1px solid #ddd;vertical-align:top;text-align:right;width:36%">
 <div>{escape(pay)}</div><div style="{gray}">{escape(place)}</div></td></tr>''')

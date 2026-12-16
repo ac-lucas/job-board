@@ -162,6 +162,14 @@ def years_required(description):
     return max((int(m[1]) for m in YEARS.finditer(text) if not HISTORY.search(text[max(0, m.start() - 40):m.start()])), default=0)
 
 
+STARTER = re.compile(r"\b0\s*(?:-|–|to)\s*([1-5])\+?\s*years?\b", re.I)
+
+
+def years_asked(description):
+    """Years of experience for the website's filter: 0 for an entry-level "0-2 years", None when it doesn't say."""
+    return years_required(description) or (0 if STARTER.search(description or "") else None)
+
+
 # Small and early, not just venture-funded: big companies talk about their investors too.
 STARTUP = re.compile("|".join([
     r"\bas (?:the|our|a) founding\b", r"\b(?:our|the|as) (?:first|second|only) (?:[\w-]+ ){0,2}designer\b", r"\b(?:pre-?seed|seed[- ](?:stage|funded|round))\b",

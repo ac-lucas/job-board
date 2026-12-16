@@ -62,17 +62,15 @@ const safeLink = (url) => (/^https?:\/\//i.test(url ?? '') ? url : null);
 
 /* ---- filters ---- */
 
-const FIELDS = ['search', 'mode', 'salary', 'score', 'source', 'posted', 'sort'];
-for (let n = 100; n <= 300; n += 20) $('salary').append(h('option', { value: n * 1000 }, `$${n}k and up`));
-for (let n = 9; n >= 4; n--) $('score').append(h('option', { value: n }, `Match ${n} and up`));
-for (const name of new Set(Object.values(SOURCES))) $('source').append(h('option', { value: name }, name));
+const FIELDS = ['search', 'mode', 'years', 'posted', 'sort'];
+for (let n = 1; n <= 8; n++) $('years').append(h('option', { value: n }, n === 1 ? '1 year or less' : `${n} years or less`));
 
 const UNSAID = 'Not stated';
 let chosen = new Set(); // locations. None means all of them
 const areasOf = (job) => Object.values(job.areas ?? {}).length ? Object.values(job.areas) : [UNSAID];
 
 function remember() {
-  const now = { unlisted: $('unlisted').checked, places: [...chosen] };
+  const now = { unsaid: $('unsaid').checked, places: [...chosen] };
   for (const f of FIELDS) if (f !== 'search') now[f] = $(f).value;
   try { localStorage.setItem('job-board-filters', JSON.stringify(now)); } catch { /* private window */ }
 }
@@ -80,7 +78,7 @@ function recall() {
   try {
     const then = JSON.parse(localStorage.getItem('job-board-filters')) ?? {};
     for (const f of FIELDS) if (then[f] && [...($(f).options ?? [])].some((o) => o.value === then[f])) $(f).value = then[f];
-    $('unlisted').checked = then.unlisted ?? true;
+    $('unsaid').checked = then.unsaid ?? true;
     chosen = new Set(then.places ?? []);
   } catch { /* nothing saved */ }
 }
@@ -92,10 +90,7 @@ function matches(job) {
   if (chosen.size && !areasOf(job).some((a) => chosen.has(a))) return false;
   const mode = $('mode').value;
   if (mode && (mode === 'none' ? job.mode : job.mode !== mode)) return false;
-  const top = job.high || job.low;
-  if ($('salary').value && (top ? top < +$('salary').value : !$('unlisted').checked)) return false;
-  if ($('score').value && !(outOfTen(($('sort').value === 'ai' ? job.ai : job) ?? {}) >= +$('score').value)) return false;
-  if ($('source').value && !sourceNames(job).includes($('source').value)) return false;
+  if ($('years').value && (job.years == null ? !$('unsaid').checked : job.years > +$('years').value)) return false;
   return !($('posted').value && daysAgo(job.posted ?? job.found) > +$('posted').value);
 }
 // Counts follow the other filters and the open tab, so they say what ticking one would show.
@@ -128,7 +123,7 @@ function compare(a, b) {
   const newest = (b.posted ?? b.found ?? '').localeCompare(a.posted ?? a.found ?? '');
   const rated = (rating) => (rating(b)?.match ?? -1) - (rating(a)?.match ?? -1) || (rating(b)?.score ?? -1) - (rating(a)?.score ?? -1);
   if (RATINGS[by]) return rated(RATINGS[by]) || newest;
-  return by === 'salary' ? (b.high || b.low || 0) - (a.high || a.low || 0) || rated(RATINGS.score) : newest || rated(RATINGS.score);
+  return newest || rated(RATINGS.score);
 }
 
 /* ---- the list ---- */
@@ -148,7 +143,7 @@ function redraw() {
   const active = activeFilters();
   $('more').textContent = active ? `Filters (${active})` : 'Filters';
   $('clear').hidden = !active;
-  $('unlisted-label').hidden = !$('salary').value;
+  $('unsaid-label').hidden = !$('years').value;
   $('filters').classList.toggle('rejects', tab === 'rejected');
   drawRun();
   drawPlaces();
@@ -258,7 +253,7 @@ async function openPanel() {
   const verdict = (rating, name, none) => rating?.match != null && h('p', { class: 'verdict' }, h('b', { class: outOfTen(rating) >= 6 ? 'high' : '' }, outOfTen(rating)),
     h('span', {}, h('small', {}, name), rating.why ?? none));
   const score = [verdict(job, 'Match', job.score == null ? 'No description to go by yet, so this only counts where it is and the industry.' : 'Nothing in the post matches your interests.'), verdict(job.ai, 'AI match')];
-  const facts = [['Where', [MODES[job.mode], place(job.location, true)].filter(Boolean).join(', ')], ['Pay', pay(job) || 'Not listed'], ['Industry', job.industry], ['Level', job.level && job.level[0].toUpperCase() + job.level.slice(1)],
+  const facts = [['Where', [MODES[job.mode], place(job.location, true)].filter(Boolean).join(', ')], ['Pay', pay(job) || 'Not listed'], ['Industry', job.industry], ['Level', job.level && job.level[0].toUpperCase() + job.level.slice(1)], ['Asks for', job.years == null ? null : job.years === 0 ? 'Entry level' : `${job.years}+ ${job.years === 1 ? 'year' : 'years'}`],
     ['Type', TYPES[job.type]], ['Posted', stillOpen(job) ? `${ago(job.posted ?? job.found)}. Still on the company's site ${ago(run.at).toLowerCase()}` : ago(job.posted)], ['Found', ago(job.found)]].filter(([, v]) => v);
   const notes = h('textarea', { id: 'notes', rows: 2, maxlength: 5000, onchange: saveNotes });
   notes.value = triage[id]?.notes ?? '';
@@ -399,8 +394,8 @@ function go(key) {
   scrollTo(0, 0);
   $('list').scrollTop = 0;
 }
-for (const f of [...FIELDS, 'unlisted']) $(f).addEventListener('input', () => { remember(); draw(); });
-$('clear').addEventListener('click', () => { for (const f of FIELDS) if (f !== 'sort') $(f).value = ''; $('unlisted').checked = true; remember(); draw(); });
+for (const f of [...FIELDS, 'unsaid']) $(f).addEventListener('input', () => { remember(); draw(); });
+$('clear').addEventListener('click', () => { for (const f of FIELDS) if (f !== 'sort') $(f).value = ''; $('unsaid').checked = true; remember(); draw(); });
 $('more').addEventListener('click', () => { const on = $('filters').classList.toggle('expanded'); $('more').setAttribute('aria-expanded', on); });
 $('toast').querySelector('button').addEventListener('click', takeBack);
 $('list').addEventListener('click', (e) => {

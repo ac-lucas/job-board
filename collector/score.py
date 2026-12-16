@@ -16,7 +16,6 @@ START = 4
 MOST = 3           # likes can add this much in total, so a long posting can't win on word count
 IN_TITLE = 1.5     # a like in the title is what the job is about, so it counts this many times over
 PER_YEAR = 0.5     # taken off for each year past the ones you have
-STARTER = re.compile(r"\b0\s*(?:-|–|to)\s*([1-5])\+?\s*years?\b", re.I)
 LEVELS = {"junior": 1, "mid": 0.5, "lead": -1, "staff": -1.5, "principal": -1.5}
 
 
@@ -42,7 +41,7 @@ def rate(job, fit):
     if not text:
         return None
     points, years, level = START, n.years_required(text), n.title_level(title)
-    starter = None if years else STARTER.search(text)
+    starter = None if years else n.STARTER.search(text)
     if starter or 0 < years <= fit["years"] / 2:
         points += 2
     elif years:

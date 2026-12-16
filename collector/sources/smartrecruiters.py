@@ -26,7 +26,7 @@ def _company(s, company, prefs):
         where = j.get("location") or {}
         job = Job(
             source="smartrecruiters", source_job_id=j["id"], url=f"https://jobs.smartrecruiters.com/{company['token']}/{j['id']}", company=company["name"],
-            title=clean(j["name"]), location=", ".join(filter(None, (p.strip() for p in (where.get("fullLocation") or where.get("city") or "").split(",")))),
+            title=clean(j["name"]), location=", ".join(filter(None, (p.strip().title() if p.isupper() and len(p.strip()) > 3 else p.strip() for p in (where.get("fullLocation") or where.get("city") or "").split(",")))),
             mode_hint="hybrid" if where.get("hybrid") else "remote" if where.get("remote") else "",
             job_type=job_type((j.get("typeOfEmployment") or {}).get("label")), date_posted=(j.get("releasedDate") or "")[:10],
         )

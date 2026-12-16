@@ -16,7 +16,7 @@ from collector.detect import candidates
 from collector.geo import areas, places
 from collector.match import match
 from collector.sources import page
-from collector.normalize import Job, annual, company_key, dedupe_key, drug_test, is_contract, must_be_in, salary_from_text, seniority, startup_sign, title_key, to_text, work_mode, years_required
+from collector.normalize import Job, annual, company_key, dedupe_key, drug_test, is_contract, must_be_in, salary_from_text, seniority, startup_sign, title_key, to_text, work_mode, years_asked, years_required
 
 TODAY = date(2026, 12, 15)
 
@@ -398,6 +398,12 @@ class Scores(unittest.TestCase):
             prefs(fit={"likes": {"Maps": ["maps"]}})
 
 
+class Years(unittest.TestCase):
+    def test_years_asked(self):
+        for text, expected in {"5+ years of design experience.": 5, "0-2 years of design experience.": 0, "You love design.": None, "": None}.items():
+            self.assertEqual(years_asked(text), expected, text)
+
+
 class Digest(unittest.TestCase):
     def test_email(self):
         db = store.connect(":memory:")
@@ -425,6 +431,7 @@ class Digest(unittest.TestCase):
         self.assertIn("Product Designer &lt;Tools&gt;", page)
         self.assertLess(page.index("UX Designer"), page.index("Product Designer"))  # remote first
         self.assertNotIn("Laid off", mail.as_string())
+        self.assertEqual(page.count("&#9873;"), 1)  # only next to the one with a flag
 
 
 class Page(unittest.TestCase):

@@ -116,7 +116,7 @@ def finish(db, prefs, summary):
     summary["new_passing"] = count("first_seen_at >= ?", summary["at"])
 
 
-def refresh(again=False, sync=True):
+def refresh(sync=True):
     """Re-applies preferences.yaml to the stored jobs and sends the result, without collecting."""
     prefs, db = config.load_prefs(), store.connect()
     last = db.execute("SELECT summary FROM runs ORDER BY started_at DESC LIMIT 1").fetchone()
@@ -124,10 +124,8 @@ def refresh(again=False, sync=True):
     cloud = Firebase() if sync and os.environ.get("FIREBASE_REFRESH_TOKEN") else None
     if cloud:
         cloud.pull(db)
-    if again:
-        db.execute("UPDATE jobs SET scored_at = NULL")
     finish(db, prefs, summary)
-    print(f"{summary['passing']} in the list, {summary['scoring']['scored']} scored.")
+    print(f"{summary['passing']} in the list.")
     if cloud:
         cloud.push(payload(db, summary, prefs["recommend"]))
         print("Sent to Firebase.")

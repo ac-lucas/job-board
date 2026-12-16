@@ -69,7 +69,7 @@ class Firebase:
 
 
 def _slim(record):
-    return {k: v for k, v in record.items() if v not in (None, "", [], {}, False)}
+    return {k: v for k, v in record.items() if v is not False and v not in (None, "", [], {})}  # a rating of 0 stays
 
 
 def payload(db, run=None, wants=None):
@@ -81,16 +81,17 @@ def payload(db, run=None, wants=None):
     jobs, details, rejected, confirmed = {}, {}, {}, still_open(db)
     recent = (datetime.now(timezone.utc) - timedelta(days=45)).isoformat()
     for j in db.execute("SELECT * FROM jobs WHERE hard_filter_pass = 1"):
-        rank, industry = match(j, wants) if wants else (None, "")
+        rank, industry = match(j, wants, j["score"]) if wants else (None, "")
+        ai = {"match": match(j, wants, j["ai_score"])[0], "score": j["ai_score"], "why": j["ai_reason"]} if wants and j["ai_score"] is not None else None
         kept = j["status"] in ("saved", "applied")
         if not kept and (j["probably_closed"] or (j["status"] == "hidden" and j["last_seen_at"] < recent)):
             continue
         jobs[j["id"]] = _slim({
             "title": j["title"], "company": j["company"], "location": j["location"], "mode": j["work_mode"], "type": j["job_type"], "level": j["seniority"],
             "low": j["salary_min"], "high": j["salary_max"], "currency": j["salary_currency"], "posted": j["date_posted"], "found": j["first_seen_at"],
-            "score": j["score"], "match": rank, "industry": industry, "why": j["score_reason"] if j["score"] is not None else None, "flag": j["flag"], "closed": bool(j["probably_closed"]), "open": j["id"] in confirmed, "areas": areas(j["location"], j["work_mode"]), "sources": {s["source"]: True for s in links.get(j["id"], [])},
+            "score": j["score"], "match": rank, "industry": industry, "why": j["score_reason"], "ai": ai, "flag": j["flag"], "closed": bool(j["probably_closed"]), "open": j["id"] in confirmed, "areas": areas(j["location"], j["work_mode"]), "sources": {s["source"]: True for s in links.get(j["id"], [])},
         })
-        details[j["id"]] = _slim({"description": j["description"], "reason": j["score_reason"], "flags": json.loads(j["score_flags"] or "[]"), "links": links.get(j["id"], [])})
+        details[j["id"]] = _slim({"description": j["description"], "flags": json.loads(j["score_flags"] or "[]"), "links": links.get(j["id"], [])})
     for j in db.execute("SELECT * FROM jobs WHERE hard_filter_pass = 0 AND probably_closed = 0 ORDER BY first_seen_at DESC, date_posted DESC"):
         if j["reject_kind"] == "title" and not DESIGNISH.search(j["title"]):
             continue  # a company page's engineers and accountants say nothing about the filters

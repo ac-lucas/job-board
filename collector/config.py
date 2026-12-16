@@ -101,13 +101,19 @@ def check_prefs(prefs):
         raise SettingsError('company_blocklist in preferences.yaml has to be a list, or lists by reason, like {"Layoffs": ["Acme"]}')
     prefs["company_blocklist"] = {str(why): [str(c) for c in names] for why, names in blocked.items()}
     prefs["not_startups"] = {company_key(c) for c in prefs["not_startups"]}
-    wants = prefs["recommend"] = {"places": [], "big_cities": False, "industries": {}, "never": [], **(prefs["recommend"] or {})}
-    if not isinstance(wants["industries"], dict) or not isinstance(wants["places"], list) or not isinstance(wants["never"], list):
+    wants = prefs["recommend"] = {"places": [], "big_cities": False, "industries": {}, "industry_words": {}, "never": [], **(prefs["recommend"] or {})}
+    if not isinstance(wants["industries"], dict) or not isinstance(wants["industry_words"], dict) or not isinstance(wants["places"], list) or not isinstance(wants["never"], list):
         raise SettingsError("recommend in preferences.yaml has to look like the one in preferences.example.yaml")
     needs = prefs["title_needs"] = prefs["title_needs"] or {}
     if not isinstance(needs, dict) or not all(isinstance(v, list) and v for v in needs.values()):
         raise SettingsError('title_needs in preferences.yaml has to look like {"design engineer": ["figma", "react"]}')
     prefs["profile"] = (prefs["profile"] or "").strip()
+    fit = prefs["fit"] = {"years": 4, "likes": {}, "dislikes": {}, **(prefs["fit"] or {})}
+    for side in ("likes", "dislikes"):
+        for name, topic in (fit[side] or {}).items():
+            if not isinstance(topic, dict) or not isinstance(topic.get("words"), list) or not topic["words"] or not isinstance(topic.get("points"), (int, float)):
+                raise SettingsError(f'fit in preferences.yaml: "{name}" needs points and a list of words, like {{points: 1, words: ["prototyp*"]}}')
+        fit[side] = {str(name): {"mentions": 1, "title_only": False, **topic, "words": [str(w) for w in topic["words"]]} for name, topic in (fit[side] or {}).items()}
     return prefs
 
 

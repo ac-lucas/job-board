@@ -42,17 +42,27 @@ max_layoff_percent: null      # e.g. 5: filters out companies that laid off 5% o
 flag_layoffs: []              # Companies to show anyway, with a red flag. "Acme*" also covers "Acme Studios"
 layoffs_since: null           # e.g. 2021-12-01
 
-# ---- Scoring ----
-# What you want in a role, team, company and product area, and what you don't.
-# Scores stay off until this is filled in.
+# ---- Recommended ----
+# The formula behind Recommended, on every job. Each starts at 4 out of 10. "points" are added for
+# likes (3 at most in total) and taken off for dislikes. "mentions" is how often the words have to
+# come up, once if left out. "title_only: true" looks at nothing but the title. A * at the end of
+# a word takes any ending. Run ./jobs refresh after a change.
+fit:
+  years: 4                    # Posts asking for this many or fewer gain points. Each year past it costs half of one
+  likes: {}                   # e.g. {"Maps": {points: 2, words: ["maps", "cartograph*"], mentions: 3}}
+  dislikes: {}                # e.g. {"Print design": {points: 3, words: ["print"], title_only: true}}
+
+# ---- AI recommended ----
+# What Claude goes by when you ask it to rate the jobs: the role, team and product you want, and don't.
 profile: ""
 
-# ---- Recommended ----
-# The jobs at the top of the list. Fit counts for 50%, place 30% and industry 20%.
+# ---- Both kinds of recommendation ----
+# The final order. Fit counts for 50%, place 30% and industry 20%.
 recommend:
   places: []                  # e.g. ["Remote", "Illinois"]
   big_cities: false           # true: bigger US cities count too, a little less
-  industries: {}              # Claude recognizes these by name. Companies are optional: {"Music": ["Acme Records"]}
+  industries: {}              # Companies by industry: {"Music": ["Acme Records"]}
+  industry_words: {}          # For companies not listed: {"Music": ["music", "record label"]}
   never: []                   # Companies to never recommend, such as your own
 
 # ---- Collecting ----

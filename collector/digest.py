@@ -1,9 +1,12 @@
 """Emails you the new jobs after each run, from your own Gmail to yourself."""
 import getpass
 import os
+import re
 import smtplib
 import ssl
+from datetime import date
 from email.message import EmailMessage
+from email.utils import formataddr
 from html import escape
 
 import certifi
@@ -13,7 +16,6 @@ from .db import connect, now
 from .match import match
 
 SITE = "https://ac-lucas.github.io/job-board/"
-MOST = 20  # jobs in one email
 STAMP = DATA / "last-digest"  # when the last one went out, so a failed one is made up for
 
 
@@ -24,38 +26,41 @@ class DigestError(Exception):
 def new_jobs(db, wants, since):
     """Jobs that arrived since then and haven't been opened, best match first."""
     rows = db.execute("SELECT * FROM jobs WHERE hard_filter_pass = 1 AND probably_closed = 0 AND status = 'new' AND first_seen_at >= ?", (since,))
-    ranked = [(match(j, wants)[0], j) for j in rows]
+    ranked = [(match(j, wants, j["score"])[0], j) for j in rows]
     return [j for _, j in sorted(ranked, key=lambda r: (-r[0], r[1]["company"], r[1]["title"]))]
 
 
-def _facts(job):
-    place = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "Onsite"}.get(job["work_mode"], "")
-    low, high = job["salary_min"], job["salary_max"]
+def _place(job):
+    """Like this: Remote, Austin, TX +2"""
+    mode = {"remote": "Remote", "hybrid": "Hybrid", "onsite": "Onsite"}.get(job["work_mode"], "")
+    cities = [re.sub(r", (?:USA|US|United States)$", "", c) for c in re.split(r";\s*", job["location"]) if c and not re.match(r"remote\b", c, re.I)]
+    cities = [c for c in dict.fromkeys(cities) if c not in ("USA", "US", "United States")]
+    return ", ".join(filter(None, [mode, cities[0] + (f" +{len(cities) - 1}" if len(cities) > 1 else "") if cities else ""])) or job["location"] or "Location not listed"
+
+
+def _pay(job):
     sign = {"USD": "$", "": "$", "GBP": "£", "EUR": "€"}.get(job["salary_currency"], f"{job['salary_currency']} ")
-    pay = " to ".join(dict.fromkeys(f"{sign}{v / 1000:,.0f}k" for v in (low, high) if v))
-    where = "; ".join(w for w in job["location"].replace(", USA", "").split("; ") if w.lower() not in ("remote", "remote, us"))
-    return ", ".join(filter(None, [place, where])) or job["location"], pay
+    return "–".join(dict.fromkeys(f"{sign}{v / 1000:,.0f}k" for v in (job["salary_min"], job["salary_max"]) if v)) or "Pay not listed"
 
 
 def write(jobs, to):
-    """→ the email, as plain text and as HTML."""
-    count = f"{len(jobs)} new {'job' if len(jobs) == 1 else 'jobs'}"
+    """→ the email, as plain text and as HTML. Mail apps ignore stylesheets, so every style sits on its own tag."""
+    count, gray = f"{len(jobs)} new {'job' if len(jobs) == 1 else 'jobs'}", "color:#6b6b6b;font-size:14px"
     text, rows = [], []
-    for job in jobs[:MOST]:
-        link, (place, pay) = f"{SITE}#{job['id']}", _facts(job)
-        about = " | ".join(filter(None, [place, pay]))
-        why = job["score_reason"] if job["score"] is not None else ""
-        text.append("\n".join(filter(None, [f"{job['title']}, {job['company']}", about, job["flag"] and f"Red flag: {job['flag']}", why, link])))
-        rows.append(f'<p style="margin:0 0 20px"><a href="{escape(link)}" style="font-size:17px;font-weight:bold">{escape(job["title"])}</a><br>{escape(job["company"])}'
-                    + (f'<br><span style="color:#666">{escape(about)}</span>' if about else "")
-                    + (f'<br><span style="color:#c8102e;font-weight:bold">&#9873; {escape(job["flag"])}</span>' if job["flag"] else "")
-                    + (f"<br>{escape(why)}" if why else "") + "</p>")
-    rest = len(jobs) - MOST
-    more = f"{rest} more on your job board" if rest > 0 else "Open your job board"
+    for job in jobs:
+        link, place, pay, why = f"{SITE}#{job['id']}", _place(job), _pay(job), job["score_reason"] or ""
+        text.append("\n".join(filter(None, [f"{job['title']}, {job['company']}", f"{place} | {pay}", why, link])))
+        rows.append(f'''<tr><td style="padding:14px 16px 14px 0;border-top:1px solid #ddd;vertical-align:top">
+<a href="{escape(link)}" style="color:#141414;text-decoration:none;font-size:16px;font-weight:bold">{escape(job["title"])}</a>
+<div>{escape(job["company"])}</div>{f'<div style="{gray};padding-top:2px">{escape(why)}</div>' if why else ""}</td>
+<td style="padding:14px 0;border-top:1px solid #ddd;vertical-align:top;text-align:right;width:36%">
+<div>{escape(pay)}</div><div style="{gray}">{escape(place)}</div></td></tr>''')
     mail = EmailMessage()
-    mail["Subject"], mail["From"], mail["To"] = f"{count} on your board", to, to
-    mail.set_content("\n\n".join([*text, f"{more}: {SITE}"]))
-    mail.add_alternative(f'<div style="font:16px/1.45 system-ui,sans-serif;max-width:600px">{"".join(rows)}<p><a href="{SITE}">{more}</a></p></div>', subtype="html")
+    mail["Subject"], mail["From"], mail["To"] = f"{count}, {date.today():%a %b} {date.today().day}", formataddr(("Job board", to)), to
+    mail.set_content("\n\n".join([*text, f"Job board: {SITE}"]))
+    mail.add_alternative(f'''<div style="max-width:640px;font:15px/1.4 -apple-system,Helvetica,Arial,sans-serif;color:#141414">
+<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;font:inherit">{"".join(rows)}</table>
+<p style="margin:0;padding:16px 0;border-top:1px solid #ddd"><a href="{SITE}" style="color:#141414;font-weight:bold">Open job board</a></p></div>''', subtype="html")
     return mail
 
 
@@ -102,6 +107,18 @@ def set_up():
     save_env("EMAIL_APP_PASSWORD", password)
     STAMP.write_text(now())
     print("Sent you a sample with 5 jobs. From now on you'll get an email whenever a run finds new ones. To stop: ./jobs email --off")
+
+
+def sample():
+    """The 10 best unopened jobs, to see how the email looks."""
+    address, password = os.environ.get("EMAIL_ADDRESS"), os.environ.get("EMAIL_APP_PASSWORD")
+    if not address or not password:
+        raise SettingsError("Run ./jobs email first to set it up.")
+    try:
+        send(write(new_jobs(connect(), load_prefs()["recommend"], "")[:10], address), address, password)
+    except DigestError as err:
+        raise SettingsError(str(err)) from None
+    print("Sent you a sample.")
 
 
 def turn_off():

@@ -10,7 +10,7 @@ from unittest import mock
 
 import yaml
 
-from collector import config, db as store, digest, filters, firebase, layoffs, run, score
+from collector import ai, config, db as store, digest, filters, firebase, layoffs, run, score
 from collector.config import ROOT, SettingsError, check_prefs
 from collector.detect import candidates
 from collector.geo import areas, places
@@ -212,14 +212,14 @@ class Dealbreakers(unittest.TestCase):
 
 class Recommended(unittest.TestCase):
     def test_match(self):
-        wants = prefs(recommend={"places": ["Remote", "Ohio"], "big_cities": True, "industries": {"Music": ["Acme"]}, "never": ["Mine"]})["recommend"]
-        rate = lambda **c: match({"company": "Other", "location": "", "work_mode": "", "score": 8, "score_industry": "", **c}, wants)
+        wants = prefs(recommend={"places": ["Remote", "Ohio"], "big_cities": True, "industries": {"Music": ["Acme"]}, "industry_words": {"Film": ["film*"]}, "never": ["Mine"]})["recommend"]
+        rate = lambda **c: match({"company": "Other", "location": "", "work_mode": "", "title": "", "description": "", "score": 8} | c, wants, c.get("score", 8))
         self.assertEqual(rate(work_mode="remote", location="Boise, ID"), (70, ""))
         self.assertEqual(rate(location="Dayton, OH, USA"), (70, ""))
         self.assertEqual(rate(location="Brooklyn, NY"), (61, ""))
         self.assertEqual(rate(location="Boise, ID"), (46, ""))
         self.assertEqual(rate(company="Acme Inc", location="Brooklyn, NY"), (81, "Music"))
-        self.assertEqual(rate(score_industry="Music", location="Brooklyn, NY", score=None), (66, "Music"))
+        self.assertEqual(rate(title="Designer, Filmmaking", location="Brooklyn, NY", score=None), (61, "Film"))
         self.assertEqual(rate(company="Mine"), (0, ""))
 
 
@@ -350,41 +350,52 @@ class Sync(unittest.TestCase):
 
 
 class Scores(unittest.TestCase):
-    def client(self, *answers):
-        answers, self.asked = list(answers), []
-        def create(**request):
-            self.asked.append(request)
-            return SimpleNamespace(content=[SimpleNamespace(type="text", text=answers.pop(0))])
-        return SimpleNamespace(messages=SimpleNamespace(create=create))
+    fit = {"years": 4, "likes": {"Maps": {"points": 2, "words": ["maps", "cartograph*"], "mentions": 2}, "AI": {"points": 2, "words": ["chatbot"]}},
+           "dislikes": {"Print design": {"points": 3, "words": ["print"], "title_only": True}}}
 
-    def scored(self, client):
+    def rate(self, description, title="Product Designer"):
+        return score.rate({"title": title, "description": description}, prefs(fit=self.fit)["fit"])
+
+    def test_formula(self):
+        for expected, description, title in [
+            ((4, "", []), "A job. We like print.", "Product Designer"),
+            ((5, "Asks for 4+ years.", []), "4+ years of design experience.", "Product Designer"),
+            ((3, "Asks for 8+ years.", []), "8+ years of design experience.", "Product Designer"),
+            ((7, "Asks for 0 to 2 years.", []), "0-2 years of design experience.", "Junior Product Designer"),
+            ((4, "", []), "One mention of maps.", "Product Designer"),
+            ((6, "Maps.", []), "Maps and cartography.", "Product Designer"),
+            ((8, "Maps and AI. Asks for 5+ years.", []), "Maps, cartography, a chatbot. 5+ years of design experience.", "Product Designer"),
+            ((7, "Maps.", []), "A job.", "Product Designer, Maps"),
+            ((1, "", ["Print design"]), "A job.", "Print Product Designer")]:
+            self.assertEqual(self.rate(description, title), expected, description)
+        self.assertIsNone(self.rate(""))
+
+    def test_ai_ratings_stay_apart(self):
         db = store.connect(":memory:")
         store.save(db, job())
-        store.refilter(db, prefs(max_age_days=None))
-        result = score.run(db, prefs(profile="Small teams."), client=client)
-        score.run(db, prefs(profile="Small teams."), client=client)  # never scored twice
-        return result, dict(db.execute("SELECT * FROM jobs").fetchone())
+        mine = prefs(max_age_days=None, fit=self.fit)
+        store.refilter(db, mine)
+        score.run(db, mine)
+        job_id, rated = db.execute("SELECT id, score FROM jobs").fetchone()
+        self.assertEqual(len(ai.waiting(db)), 1)
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as file:
+            for bad in ('{"%s": [11, "Too high."]}' % job_id, '{"nope": [5, "No such job."]}', "{"):
+                file.seek(0), file.truncate(), file.write(bad), file.flush()
+                with self.assertRaises(SettingsError):
+                    ai.save(db, file.name)
+            file.seek(0), file.truncate(), file.write('{"%s": [9, "Fits."]}' % job_id), file.flush()
+            self.assertEqual(ai.save(db, file.name), 1)
+        score.run(db, mine)  # the daily run leaves them alone
+        self.assertEqual(tuple(db.execute("SELECT score, ai_score, ai_reason FROM jobs").fetchone()), (rated, 9, "Fits."))
+        self.assertEqual(ai.waiting(db), [])
+        sent = firebase.payload(db, None, mine["recommend"])["list"][job_id]
+        self.assertEqual((sent["score"], sent["ai"]["score"]), (rated, 9))
+        self.assertEqual(firebase._slim({"score": 0, "closed": False, "why": ""}), {"score": 0})
 
-    def test_score(self):
-        result, row = self.scored(self.client('{"score": 8, "reason": "Fits.", "industry": "Music", "flags": ["agency"]}'))
-        self.assertEqual((result, row["score"], row["score_flags"]), ({"scored": 1}, 8, '["agency"]'))
-
-    def test_bad_answer_twice(self):
-        _, row = self.scored(self.client("nope", '{"score": 99, "reason": "", "flags": []}'))
-        self.assertEqual((row["score"], len(self.asked)), (None, 2))
-
-    def test_no_key(self):
-        def create(**request):
-            raise TypeError("Could not resolve authentication method")
-        result, row = self.scored(SimpleNamespace(messages=SimpleNamespace(create=create)))
-        self.assertEqual((result["scored"], row["score"]), (0, None))
-        self.assertIn("ANTHROPIC_API_KEY", result["note"])
-
-    def test_no_profile(self):
-        db = store.connect(":memory:")
-        store.save(db, job())
-        store.refilter(db, prefs(max_age_days=None))
-        self.assertIn("profile", score.run(db, prefs(profile=""))["note"])
+    def test_off_until_filled_in(self):
+        self.assertIn("fit", score.run(store.connect(":memory:"), prefs())["note"])
+        with self.assertRaises(SettingsError):
+            prefs(fit={"likes": {"Maps": ["maps"]}})
 
 
 class Digest(unittest.TestCase):
@@ -409,11 +420,11 @@ class Digest(unittest.TestCase):
                 db.execute("UPDATE jobs SET first_seen_at = '2020-01-01'")
                 digest.run(db, wants, "")
                 self.assertEqual(send.call_count, calls)  # nothing new, no email
-        self.assertEqual((mail["Subject"], mail["To"], mail["From"]), ("2 new jobs on your board", "me@example.com", "me@example.com"))
+        self.assertEqual((mail["Subject"], mail["To"], mail["From"]), (f"2 new jobs, {date.today():%a %b} {date.today().day}", "me@example.com", "Job board <me@example.com>"))
         page = mail.get_body(("html",)).get_content()
         self.assertIn("Product Designer &lt;Tools&gt;", page)
         self.assertLess(page.index("UX Designer"), page.index("Product Designer"))  # remote first
-        self.assertIn("Red flag: Laid off 9%", mail.get_body(("plain",)).get_content())
+        self.assertNotIn("Laid off", mail.as_string())
 
 
 class Page(unittest.TestCase):

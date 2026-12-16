@@ -22,7 +22,7 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
          ".write": "auth.uid === 'YOUR_ID'"
        }
 
-4. Put the job titles you want in `titles_include` in `preferences.yaml`. The other filters are optional and start blank. Ratings for the Recommended section need the `profile` section and an `ANTHROPIC_API_KEY` in `.env`.
+4. Put the job titles you want in `titles_include` in `preferences.yaml`. The other filters are optional and start blank. Recommended needs the `fit` section, and AI recommended the `profile` section.
 5. Add companies to check every day, one at a time. Without any, only the job boards are used:
 
        ./jobs add https://company.com/careers
@@ -35,10 +35,11 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
 ## Commands
 
 - `./jobs run`: collect now. `--only linkedin indeed` runs just those, `--no-sync` leaves Firebase alone
-- `./jobs refresh`: apply changes to `preferences.yaml` without collecting. `--rescore` scores everything again after changing the profile
+- `./jobs refresh`: apply changes to `preferences.yaml` without collecting.
+- `./jobs rate`: for AI recommended. Prints the jobs Claude hasn't rated, with instructions. `./jobs rate ratings.json` saves its ratings. In Claude Code, just ask it to rate the new jobs
 - `./jobs add https://company.com/careers`: work out a company's hiring system and add it to `companies.yaml`
 - `./jobs schedule --hour 7`: collect every day at that hour, or when the Mac next wakes. `--off` stops it
-- `./jobs email`: get an email when a run finds new jobs, sent from your Gmail to yourself. Needs a Google [app password](https://myaccount.google.com/apppasswords). `--off` stops it
+- `./jobs email`: get an email when a run finds new jobs, sent from your Gmail to yourself. Needs a Google [app password](https://myaccount.google.com/apppasswords). `--sample` sends one now, `--off` stops it
 - `./jobs site --local`: the website at http://localhost:8791, showing this Mac's jobs without signing in
 - `.venv/bin/python -m unittest`: the tests
 
@@ -58,7 +59,9 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
 - `collector/normalize.py`: pay, level, remote or hybrid, and the keys for matching duplicates
 - `collector/layoffs.py`: looks up new companies on Layoffs.fyi, once a month each
 - `collector/filters.py`: the hard filters
-- `collector/score.py`, `collector/match.py`: how well the work fits, rated by Claude, then weighed with place and industry for the Recommended section
+- `collector/score.py`: the formula behind Recommended. The same posting always gets the same rating
+- `collector/ai.py`: ratings from Claude, on request, for AI recommended
+- `collector/match.py`: weighs fit with place and industry
 - `collector/digest.py`: the email with new jobs
 - `collector/db.py`: what's stored in `data/jobs.db`
 - `collector/firebase.py`: what's sent to Firebase, under `jobs`

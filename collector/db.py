@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS jobs (
   probably_closed INTEGER NOT NULL DEFAULT 0,
   hard_filter_pass INTEGER, reject_kind TEXT, reject_reason TEXT,
   score INTEGER, score_reason TEXT, score_flags TEXT, score_industry TEXT, scored_at TEXT, flag TEXT,
+  ai_score INTEGER, ai_reason TEXT, ai_rated_at TEXT,
   status TEXT NOT NULL DEFAULT 'new', notes TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS jobs_key ON jobs (dedupe_key);
@@ -61,6 +62,11 @@ def connect(path=None):
         db.execute("ALTER TABLE jobs ADD COLUMN flag TEXT")
         db.execute("ALTER TABLE layoffs ADD COLUMN people INTEGER")
         db.execute("DELETE FROM layoffs")  # looked up again, now with how many people
+        db.commit()
+    if "ai_score" not in {r["name"] for r in db.execute("PRAGMA table_info(jobs)")}:  # until then, every rating was Claude's
+        for column in ("ai_score INTEGER", "ai_reason TEXT", "ai_rated_at TEXT"):
+            db.execute(f"ALTER TABLE jobs ADD COLUMN {column}")
+        db.execute("UPDATE jobs SET ai_score = score, ai_reason = score_reason, ai_rated_at = scored_at")
         db.commit()
     return db
 

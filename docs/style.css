@@ -9,10 +9,11 @@
   --wash: #f3f4f1;
   --marker: #ffe640;
   --red: #c8102e;
+  --pick: #e3e6df;
   --edge: max(16px, env(safe-area-inset-left));
 }
 @media (prefers-color-scheme: dark) {
-  :root { --paper: #161716; --ink: #f1f2ee; --soft: #a5a8a4; --line: #343634; --wash: #222422; --marker: #f5dc2e; --red: #ff7a75; }
+  :root { --paper: #161716; --ink: #f1f2ee; --soft: #a5a8a4; --line: #343634; --wash: #222422; --marker: #f5dc2e; --red: #ff7a75; --pick: #343834; }
 }
 
 * { box-sizing: border-box; min-width: 0; }
@@ -82,10 +83,15 @@ header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; p
 main { display: grid; grid-template-columns: minmax(0, 1fr); }
 #list { container-type: inline-size; padding-bottom: 80px; }
 .group h2 { padding: 20px var(--edge) 8px; font-size: 15px; font-weight: 700; }
+.picks { padding: 20px var(--edge) 8px; }
+.group .picks h2 { display: flex; gap: 20px; padding: 0; }
+.picks button { min-height: 32px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0; font-size: 15px; font-weight: 600; color: var(--soft); }
+.picks button[aria-pressed=true] { color: var(--ink); border-color: var(--ink); font-weight: 700; }
+.picks p { margin-top: 8px; font-size: 14.5px; color: var(--soft); }
 .row { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 2px 12px; padding: 13px var(--edge); border-bottom: 1px solid var(--line); text-decoration: none; align-items: baseline; }
 .no-scores .row, .row.reject { grid-template-columns: minmax(0, 1fr) auto; }
 @media (hover: hover) { .row:hover { background: var(--wash); } }
-.row[aria-current] { background: var(--wash); box-shadow: inset 4px 0 var(--ink); }
+.row[aria-current], .row[aria-current]:hover { background: var(--pick); box-shadow: inset 6px 0 var(--ink); }
 .row:focus-visible { outline-offset: -3px; }
 .score { grid-row: 1 / span 3; align-self: start; font-size: 30px; font-weight: 400; line-height: 1; color: var(--soft); font-variant-numeric: tabular-nums; letter-spacing: -.03em; }
 .score.high { font-weight: 800; color: var(--ink); }
@@ -133,6 +139,8 @@ main { display: grid; grid-template-columns: minmax(0, 1fr); }
 .verdict { display: flex; gap: 14px; align-items: flex-start; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .verdict b { flex: none; font-size: 44px; line-height: .9; font-weight: 400; letter-spacing: -.03em; }
 .verdict b.high { font-weight: 800; }
+.verdict small { display: block; font-size: 14px; color: var(--soft); }
+.verdict + .verdict { margin-top: 14px; padding-top: 0; border-top: 0; }
 #flags { margin: 12px 0 0; font-weight: 600; }
 #flags li + li::before { content: none; }
 #flags li { display: inline; } #flags li:not(:last-child)::after { content: ', '; }

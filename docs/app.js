@@ -55,8 +55,8 @@ const sourceNames = (job) => [...new Set(Object.keys(job.sources ?? {}).map((s) 
 const statusOf = (id) => triage[id]?.status ?? 'new';
 const tabOf = (id) => ({ new: 'review', seen: 'review' })[statusOf(id)] ?? statusOf(id);
 const arrived = (job) => lastVisit > 0 && Date.parse(job.found) > lastVisit; // stays put once opened, so the list doesn't shuffle
-const isNew = (job) => statusOf(job.id) === 'new' && arrived(job);
-const outOfTen = (job) => (job.match == null ? null : Math.round(job.match / 10));
+const isNew = (job) => statusOf(job.id) === 'new' && arrived(job) && Date.now() - Date.parse(job.found) < DAY;
+const outOfTen = ({ match }) => (match == null ? null : Math.round(match / 10));
 const stillOpen = (job) => job.open && !job.closed && daysAgo(job.posted ?? job.found) > 30;
 const safeLink = (url) => (/^https?:\/\//i.test(url ?? '') ? url : null);
 
@@ -130,6 +130,9 @@ function compare(a, b) {
 /* ---- the list ---- */
 
 function draw() {
+  holding(openId(), redraw);
+}
+function redraw() {
   const counts = { review: 0, saved: 0, applied: 0, hidden: 0 };
   for (const job of jobs) counts[tabOf(job.id)]++;
   $('tabs').replaceChildren(...Object.entries(TABS).map(([key, name]) => h('button', { type: 'button', 'aria-current': key === tab ? 'page' : null, onclick: () => go(key) },
@@ -148,12 +151,14 @@ function draw() {
   if (tab === 'rejected') return drawRejected();
 
   const here = jobs.filter((j) => tabOf(j.id) === tab && matches(j)).sort(compare);
-  const best = tab === 'review' && $('sort').value === 'posted' ? recommended(here) : [];
+  const top = tab === 'review' && $('sort').value === 'posted' && jobs.some((j) => j.match != null);
+  const best = top ? PICKS[picks].choose(here) : [];
   // The rest stays strictly by date. The marker shows which ones just arrived.
-  const groups = best.length ? [['Recommended for you', best], ['Newest', here.filter((j) => !best.includes(j))]]
+  const groups = top ? [[picks, best], ['Newest', here.filter((j) => !best.includes(j))]]
     : tab === 'review' && $('sort').value !== 'posted' && here.some(arrived) ? [[`New since ${sinceLast()}`, here.filter(arrived)], ['Earlier', here.filter((j) => !arrived(j))]] : [['', here]];
   shown = groups.flatMap(([, g]) => g.map((j) => j.id));
-  $('list').replaceChildren(...groups.filter(([, g]) => g.length).map(([name, group]) => h('div', { class: 'group' }, name && h('h2', {}, name), h('ul', {}, group.map((j) => row(j, group === best))))));
+  $('list').replaceChildren(...groups.filter(([, g]) => g.length || (g === best && here.length)).map(([name, group]) => h('div', { class: 'group' },
+    group === best && top ? switcher(here) : name && h('h2', {}, name), h('ul', {}, group.map((j) => row(j, group === best && top))))));
   if (!here.length) $('list').append(empty(counts[tab]));
   markOpen();
 }
@@ -163,20 +168,39 @@ function empty(total) {
   if (total) return h('p', { class: 'empty' }, 'Nothing here matches your filters.');
   return h('p', { class: 'empty' }, { review: jobs.length ? 'Nothing left to review.' : 'No jobs yet. They show up after the collector runs on your Mac.', saved: 'No saved jobs yet.', applied: "No applications yet.", hidden: 'Nothing hidden.' }[tab]);
 }
-// A good match overall whose work also fits, not one that's only in the right place.
-const recommended = (list) => list.filter((j) => j.match >= 60 && j.score >= 5 && !j.closed)
-  .sort((a, b) => b.match - a.match || b.score - a.score || (b.posted ?? b.found).localeCompare(a.posted ?? a.found)).slice(0, 20);
+// Good matches overall whose work also fits, not ones that are only in the right place.
+const choose = (rating, enough) => (list) => list.filter((j) => !j.closed && rating(j) && enough(rating(j)))
+  .sort((a, b) => rating(b).match - rating(a).match || rating(b).score - rating(a).score || (b.posted ?? b.found).localeCompare(a.posted ?? a.found));
+const PICKS = {
+  Recommended: { rating: (j) => j, choose: choose((j) => j, (r) => r.match >= 60 && r.score >= 5) },
+  'AI recommended': { rating: (j) => j.ai, choose: choose((j) => j.ai, (r) => r.match >= 55 && r.score >= (r.match >= 60 ? 6 : 7)) },
+};
+let picks = 'Recommended';
+try { picks = localStorage.getItem('job-board-picks') in PICKS ? localStorage.getItem('job-board-picks') : picks; } catch { /* private window */ }
+
+function switcher(here) {
+  const unrated = here.filter((j) => !j.ai && j.score != null && !j.closed).length;
+  return h('div', { class: 'picks' }, h('h2', {}, Object.keys(PICKS).map((name) => h('button', { type: 'button', 'aria-pressed': String(name === picks), onclick: () => {
+    picks = name;
+    try { localStorage.setItem('job-board-picks', name); } catch { /* private window */ }
+    draw();
+    [...document.querySelectorAll('.picks button')].find((b) => b.textContent === name)?.focus({ preventScroll: true });
+  } }, name))),
+  !PICKS[picks].choose(here).length ? h('p', {}, picks === 'Recommended' ? 'No strong matches here right now.' : 'No AI picks here right now.') : '',
+  picks === 'AI recommended' && unrated ? h('p', {}, `${unrated} ${unrated === 1 ? "job hasn't" : "jobs haven't"} been rated yet. Ask Claude Code to rate the new jobs.`) : '');
+}
 
 function row(job, because) {
+  const rating = (because && PICKS[picks].rating(job)) || job;
   return h('li', {}, h('a', { href: `#${job.id}`, class: `row${isNew(job) ? ' new' : ''}${statusOf(job.id) === 'seen' && tab === 'review' ? ' seen' : ''}`, 'data-id': job.id },
-    h('span', { class: `score${outOfTen(job) >= 6 ? ' high' : ''}`, 'aria-label': job.match == null ? 'No match rating' : `Match ${outOfTen(job)} out of 10` }, outOfTen(job) ?? '–'),
+    h('span', { class: `score${outOfTen(rating) >= 6 ? ' high' : ''}`, 'aria-label': rating.match == null ? 'No match rating' : `Match ${outOfTen(rating)} out of 10` }, outOfTen(rating) ?? '–'),
     h('span', { class: 'what' }, h('span', { class: 'title' }, h('span', {}, job.title)), h('span', { class: 'company' }, job.company)),
     h('span', { class: 'where' }, [MODES[job.mode], place(job.location)].filter(Boolean).join(', ')),
     h('span', { class: 'pay' }, pay(job)),
     h('span', { class: 'when' }, job.closed ? 'Probably closed' : `${ago(job.posted ?? job.found)}${stillOpen(job) ? ', still open' : ''}`),
     h('span', { class: 'from' }, sourceNames(job).join(', ')),
     job.flag && h('span', { class: 'flag' }, job.flag),
-    because && h('span', { class: 'because' }, [job.industry && `${job.industry}.`, job.why].filter(Boolean).join(' '))));
+    because && h('span', { class: 'because' }, [job.industry && `${job.industry}.`, rating.why].filter(Boolean).join(' '))));
 }
 
 let kind = '';
@@ -212,7 +236,7 @@ function drawRun() {
   body.replaceChildren(
     old ? h('p', {}, "The collector hasn't run lately. Check that your Mac is on.") : '',
     run.email ? h('p', {}, `${run.email}.`) : '',
-    run.scoring?.note ? h('p', {}, `Scores: ${run.scoring.note}.`) : '',
+    run.scoring?.note ? h('p', {}, `${run.scoring.note}.`) : '',
     h('dl', {}, Object.entries(run.sources ?? {}).map(([name, s]) => [h('dt', {}, { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', smartrecruiters: 'SmartRecruiters', workday: 'Workday', apple: 'Apple', page: 'Single pages' }[name] ?? SOURCES[name] ?? name),
       h('dd', {}, `${s.found.toLocaleString()} found, ${s.new.toLocaleString()} new`, Object.values(s.problems ?? {}).map((p) => h('small', {}, p)))])));
 }
@@ -226,20 +250,37 @@ let drawn = null;
 
 function markOpen() {
   const id = openId();
-  for (const a of $('list').querySelectorAll('a[data-id]')) a.toggleAttribute('aria-current', a.dataset.id === id);
+  for (const a of $('list').querySelectorAll('a[data-id]')) a.dataset.id === id ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current');
+}
+// The list gets narrower when a job opens, which moves every row. This keeps one of them where it was on screen.
+const rowOf = (id) => (id ? $('list').querySelector(`a[data-id="${CSS.escape(id)}"]`) : null);
+function holding(id, change) {
+  const before = wide.matches && rowOf(id)?.getBoundingClientRect().top;
+  change();
+  const row = wide.matches && rowOf(id);
+  if (!row) return;
+  const list = $('list');
+  if (typeof before === 'number') list.scrollTop += row.getBoundingClientRect().top - before;
+  const [box, view] = [row.getBoundingClientRect(), list.getBoundingClientRect()];
+  if (box.bottom <= view.top || box.top >= view.bottom) list.scrollTop += box.top - view.top - view.height / 3; // a link straight to a job further down
+  else if (box.top < view.top) list.scrollTop -= view.top - box.top;
+  else if (box.bottom > view.bottom) list.scrollTop += Math.min(box.bottom - view.bottom, box.top - view.top);
 }
 async function openPanel() {
   const id = openId();
   const job = find(id);
-  markOpen();
-  document.body.classList.toggle('open', !!job);
-  $('panel').hidden = !job;
+  holding(job ? id : drawn, () => {
+    markOpen();
+    document.body.classList.toggle('open', !!job);
+    $('panel').hidden = !job;
+  });
   if (!job) { drawn = null; return; }
   if (drawn === id) return drawActions();
   saveNotes();
   drawn = id;
-  const score = job.match != null && h('p', { class: 'verdict' }, h('b', { class: outOfTen(job) >= 6 ? 'high' : '' }, outOfTen(job)),
-    h('span', {}, job.why ?? "Claude hasn't rated this one yet, so this only counts where it is and the industry."));
+  const verdict = (rating, name, none) => rating?.match != null && h('p', { class: 'verdict' }, h('b', { class: outOfTen(rating) >= 6 ? 'high' : '' }, outOfTen(rating)),
+    h('span', {}, h('small', {}, name), rating.why ?? none));
+  const score = [verdict(job, 'Match', job.score == null ? 'No description to go by yet, so this only counts where it is and the industry.' : 'Nothing in the post matches your interests.'), verdict(job.ai, 'AI match')];
   const facts = [['Where', [MODES[job.mode], place(job.location, true)].filter(Boolean).join(', ')], ['Pay', pay(job) || 'Not listed'], ['Industry', job.industry], ['Level', job.level && job.level[0].toUpperCase() + job.level.slice(1)],
     ['Type', TYPES[job.type]], ['Posted', stillOpen(job) ? `${ago(job.posted ?? job.found)}. Still on the company's site ${ago(run.at).toLowerCase()}` : ago(job.posted)], ['Found', ago(job.found)]].filter(([, v]) => v);
   const notes = h('textarea', { id: 'notes', rows: 2, maxlength: 5000, onchange: saveNotes });
@@ -305,7 +346,7 @@ function open(id) {
   const there = !!find(openId());
   if (there) history.replaceState(null, '', `#${id}`); else history.pushState(null, '', `#${id}`);
   openPanel();
-  $('list').querySelector(`a[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' });
+  if (!wide.matches) rowOf(id)?.scrollIntoView({ block: 'nearest' });
 }
 function step(by) {
   const at = shown.indexOf(openId());

@@ -4,7 +4,6 @@ version = "1.0.0"
 description = "Collects jobs every day into one list."
 requires-python = ">=3.11,<3.13"  # python-jobspy pins a numpy that stops at 3.12
 dependencies = [
-  "anthropic",
   "beautifulsoup4",
   "certifi",
   "python-jobspy",

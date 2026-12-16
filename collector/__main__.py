@@ -14,8 +14,10 @@ def main():
     p.add_argument("--only", nargs="+", metavar="SOURCE", help="just these sources, e.g. greenhouse linkedin")
     p.add_argument("--no-sync", action="store_true", help="leave Firebase alone")
     p.add_argument("--scheduled", action="store_true", help=argparse.SUPPRESS)
-    p = commands.add_parser("refresh", help="re-apply preferences.yaml to the jobs already collected")
-    p.add_argument("--rescore", action="store_true", help="score every job again, after changing your profile")
+    commands.add_parser("refresh", help="re-apply preferences.yaml to the jobs already collected")
+    p = commands.add_parser("rate", help="for AI recommended: print the jobs to rate, or save ratings from a file")
+    p.add_argument("file", nargs="?", help="ratings to save, as JSON")
+    p.add_argument("--all", action="store_true", help="print jobs that already have an AI rating too")
     p = commands.add_parser("add", help="add a company from its careers page address")
     p.add_argument("url")
     p.add_argument("--name")
@@ -24,6 +26,7 @@ def main():
     p.add_argument("--local", action="store_true", help="show this Mac's jobs without signing in")
     p.add_argument("--port", type=int, default=8791)
     p = commands.add_parser("email", help="get an email when a run finds new jobs")
+    p.add_argument("--sample", action="store_true", help="send one now, with the best jobs you haven't opened")
     p.add_argument("--off", action="store_true")
     p = commands.add_parser("schedule", help="collect every day")
     p.add_argument("--hour", type=int, default=7, choices=range(24), metavar="0-23")
@@ -42,7 +45,14 @@ def main():
             run.run(args.backfill, args.only, not args.no_sync)
         elif args.command == "refresh":
             from . import run
-            run.refresh(args.rescore)
+            run.refresh()
+        elif args.command == "rate":
+            from . import ai, db, run
+            if args.file:
+                print(f"Saved {ai.save(db.connect(), args.file)} AI ratings.")
+                run.refresh()
+            else:
+                ai.show(db.connect(), config.load_prefs()["profile"], args.all)
         elif args.command == "add":
             from . import detect
             detect.add(args.url, args.name)
@@ -51,7 +61,7 @@ def main():
             web.login()
         elif args.command == "email":
             from . import digest
-            digest.turn_off() if args.off else digest.set_up()
+            digest.turn_off() if args.off else digest.sample() if args.sample else digest.set_up()
         elif args.command == "site":
             from . import web
             web.site(args.local, args.port)

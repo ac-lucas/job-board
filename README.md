@@ -38,6 +38,7 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
 - `./jobs refresh`: apply changes to `preferences.yaml` without collecting. `--rescore` scores everything again after changing the profile
 - `./jobs add https://company.com/careers`: work out a company's hiring system and add it to `companies.yaml`
 - `./jobs schedule --hour 7`: collect every day at that hour, or when the Mac next wakes. `--off` stops it
+- `./jobs email`: get an email when a run finds new jobs, sent from your Gmail to yourself. Needs a Google [app password](https://myaccount.google.com/apppasswords). `--off` stops it
 - `./jobs site --local`: the website at http://localhost:8791, showing this Mac's jobs without signing in
 - `.venv/bin/python -m unittest`: the tests
 
@@ -58,6 +59,7 @@ A collector runs on the Mac, because job boards block cloud servers. It keeps ev
 - `collector/layoffs.py`: looks up new companies on Layoffs.fyi, once a month each
 - `collector/filters.py`: the hard filters
 - `collector/score.py`, `collector/match.py`: how well the work fits, rated by Claude, then weighed with place and industry for the Recommended section
+- `collector/digest.py`: the email with new jobs
 - `collector/db.py`: what's stored in `data/jobs.db`
 - `collector/firebase.py`: what's sent to Firebase, under `jobs`
 - `docs/`: the website. GitHub Pages serves this folder

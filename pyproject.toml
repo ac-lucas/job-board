@@ -6,6 +6,7 @@ requires-python = ">=3.11,<3.13"  # python-jobspy pins a numpy that stops at 3.1
 dependencies = [
   "anthropic",
   "beautifulsoup4",
+  "certifi",
   "python-jobspy",
   "pyyaml",
   "rapidfuzz",

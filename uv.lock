@@ -314,6 +314,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "anthropic" },
     { name = "beautifulsoup4" },
+    { name = "certifi" },
     { name = "python-jobspy" },
     { name = "pyyaml" },
     { name = "rapidfuzz" },
@@ -324,6 +325,7 @@ dependencies = [
 requires-dist = [
     { name = "anthropic" },
     { name = "beautifulsoup4" },
+    { name = "certifi" },
     { name = "python-jobspy" },
     { name = "pyyaml" },
     { name = "rapidfuzz" },

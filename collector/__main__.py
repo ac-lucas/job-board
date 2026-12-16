@@ -1,4 +1,6 @@
 import argparse
+import os
+import subprocess
 import sys
 
 from . import config
@@ -21,6 +23,8 @@ def main():
     p = commands.add_parser("site", help="open the site on this Mac")
     p.add_argument("--local", action="store_true", help="show this Mac's jobs without signing in")
     p.add_argument("--port", type=int, default=8791)
+    p = commands.add_parser("email", help="get an email when a run finds new jobs")
+    p.add_argument("--off", action="store_true")
     p = commands.add_parser("schedule", help="collect every day")
     p.add_argument("--hour", type=int, default=7, choices=range(24), metavar="0-23")
     p.add_argument("--off", action="store_true")
@@ -33,6 +37,7 @@ def main():
             if args.scheduled and schedule.answered_check():
                 return
             if args.scheduled:
+                subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])  # no dozing off halfway through
                 run.wait_for_internet()
             run.run(args.backfill, args.only, not args.no_sync)
         elif args.command == "refresh":
@@ -44,6 +49,9 @@ def main():
         elif args.command == "login":
             from . import web
             web.login()
+        elif args.command == "email":
+            from . import digest
+            digest.turn_off() if args.off else digest.set_up()
         elif args.command == "site":
             from . import web
             web.site(args.local, args.port)

@@ -10,7 +10,7 @@ from unittest import mock
 
 import yaml
 
-from collector import config, db as store, filters, firebase, layoffs, run, score
+from collector import config, db as store, digest, filters, firebase, layoffs, run, score
 from collector.config import ROOT, SettingsError, check_prefs
 from collector.detect import candidates
 from collector.geo import areas, places
@@ -385,6 +385,35 @@ class Scores(unittest.TestCase):
         store.save(db, job())
         store.refilter(db, prefs(max_age_days=None))
         self.assertIn("profile", score.run(db, prefs(profile=""))["note"])
+
+
+class Digest(unittest.TestCase):
+    def test_email(self):
+        db = store.connect(":memory:")
+        for i, (title, place) in enumerate([("Product Designer <Tools>", "Omaha, NE"), ("UX Designer", "Remote")]):
+            store.save(db, job(source_job_id=str(i), company=f"Firm {i}", title=title, location=place, description=f"{title} {i} " * 80))
+        wants = prefs(recommend={"places": ["Remote"]}, max_age_days=None)
+        store.refilter(db, wants)
+        db.execute("UPDATE jobs SET flag = 'Laid off 9%' WHERE title = 'UX Designer'")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(digest, "STAMP", Path(folder) / "stamp"), mock.patch.object(digest, "send") as send:
+            with mock.patch.dict("os.environ", {"EMAIL_ADDRESS": "", "EMAIL_APP_PASSWORD": ""}):
+                digest.run(db, wants, "")
+            send.assert_not_called()  # off until it's set up
+            with mock.patch.dict("os.environ", {"EMAIL_ADDRESS": "me@example.com", "EMAIL_APP_PASSWORD": "x"}):
+                send.side_effect = digest.DigestError("No luck")
+                self.assertEqual(digest.run(db, wants, ""), "No luck")
+                send.side_effect = None
+                self.assertIsNone(digest.run(db, wants, ""))  # so the next run tries again
+                mail = send.call_args[0][0]
+                calls = send.call_count
+                db.execute("UPDATE jobs SET first_seen_at = '2020-01-01'")
+                digest.run(db, wants, "")
+                self.assertEqual(send.call_count, calls)  # nothing new, no email
+        self.assertEqual((mail["Subject"], mail["To"], mail["From"]), ("2 new jobs on your board", "me@example.com", "me@example.com"))
+        page = mail.get_body(("html",)).get_content()
+        self.assertIn("Product Designer &lt;Tools&gt;", page)
+        self.assertLess(page.index("UX Designer"), page.index("Product Designer"))  # remote first
+        self.assertIn("Red flag: Laid off 9%", mail.get_body(("plain",)).get_content())
 
 
 class Page(unittest.TestCase):

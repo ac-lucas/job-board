@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
-from . import config, db as store, layoffs, score
+from . import config, db as store, digest, layoffs, score
 from .firebase import Firebase, FirebaseError, payload
 from .sources import Trip, all_sources
 
@@ -64,6 +64,9 @@ def run(backfill=False, only=None, sync=True):
     print(f"\n{summary['new']} new, {summary['new_passing']} of them passed your filters. {summary['passing']} in the list.")
     if summary["rejected"]:
         print("Filtered out: " + ", ".join(f"{k} {v}" for k, v in sorted(summary["rejected"].items(), key=lambda x: -x[1])))
+    if cloud and not only and (problem := digest.run(db, prefs, started)):  # before the push, so the website can say it failed
+        summary["email"] = problem
+        print(problem)
     if cloud:
         try:
             cloud.push(payload(db, summary, prefs["recommend"]))

@@ -211,6 +211,7 @@ function drawRun() {
     + (troubled.length ? `, trouble with ${troubled.length} ${troubled.length === 1 ? 'source' : 'sources'}` : '');
   body.replaceChildren(
     old ? h('p', {}, "The collector hasn't run lately. Check that your Mac is on.") : '',
+    run.email ? h('p', {}, `${run.email}.`) : '',
     run.scoring?.note ? h('p', {}, `Scores: ${run.scoring.note}.`) : '',
     h('dl', {}, Object.entries(run.sources ?? {}).map(([name, s]) => [h('dt', {}, { greenhouse: 'Greenhouse', lever: 'Lever', ashby: 'Ashby', smartrecruiters: 'SmartRecruiters', workday: 'Workday', apple: 'Apple', page: 'Single pages' }[name] ?? SOURCES[name] ?? name),
       h('dd', {}, `${s.found.toLocaleString()} found, ${s.new.toLocaleString()} new`, Object.values(s.problems ?? {}).map((p) => h('small', {}, p)))])));

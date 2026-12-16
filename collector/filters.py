@@ -1,0 +1,113 @@
+"""The strict filters, driven by preferences.yaml. Every rejection keeps its reasons."""
+import re
+from datetime import date
+
+from . import normalize as n
+from .geo import miles, places
+
+NEAR = 25  # miles around each place in search_locations
+
+
+def title_ok(title, prefs):
+    return any(re.search(p, title, re.I) for p in prefs["titles_include"])
+
+
+def _has(word, text):
+    return re.search(rf"(?<!\w){re.escape(word)}(?!\w)", text, re.I)
+
+
+def derive(job):
+    """Adds what we work out ourselves to a stored job."""
+    mode = n.work_mode(job["title"], job["location"], job["description"], job["mode_hint"])
+    facts = {"work_mode": mode, "is_remote": int(mode == "remote"), "seniority": n.seniority(job["title"], job["description"])}
+    if not job["salary_min"] and not job["salary_max"] and (found := n.salary_from_text(job["description"])):
+        facts.update(zip(("salary_min", "salary_max", "salary_currency"), found))
+    in_title = n.job_type(job["title"])
+    if in_title and in_title != "fulltime":  # a title only ever says so when it's unusual
+        facts["job_type"] = in_title
+    return facts
+
+
+def _distance(job, prefs):
+    """→ a reason when every place this job names is out of reach, else None."""
+    wanted = [p for text in prefs["search_locations"] for p in places(text)]
+    home = next(iter(places(prefs["home_location"])), None) if prefs["commute_radius_miles"] else None
+    if not home and not any(p.state or p.city for p in wanted):
+        return None
+    named = [p for p in places(job["location"]) if p.state or p.city]
+    if not named:
+        return None  # just a country, or nothing: can't tell
+    nearest = None
+    for p in named:
+        if not p.city:  # just a state
+            if any(w.state == p.state for w in (*wanted, *([home] if home else []))):
+                return None
+            continue
+        for w in wanted:
+            if (w.city and miles(p, w) <= NEAR) or (not w.city and w.state and w.state == p.state):
+                return None
+        if home and home.city:
+            away = miles(p, home)
+            if away <= prefs["commute_radius_miles"]:
+                return None
+            nearest = min(away, nearest) if nearest is not None else away
+    return f"Too far: {job['location']}" + (f" ({nearest:,.0f} miles)" if nearest is not None else "")
+
+
+def check(job, prefs, today=None):
+    """→ a list of (kind, reason). Empty means the job passes."""
+    today = today or date.today()
+    title, text = job["title"], job["description"] or ""
+    if not title_ok(title, prefs):
+        return [("title", "Title isn't one of yours")]
+    no = []
+    if hit := next((p for p in prefs["titles_exclude"] if re.search(p, title, re.I)), None):
+        no.append(("title", f"Title has “{hit}”"))
+    company = n.company_key(job["company"])
+    if company and company in {n.company_key(c) for c in prefs["company_blocklist"]}:
+        no.append(("company", "Company is on your blocklist"))
+
+    # Where it is
+    home_country = next((p.country for p in places(str(prefs["country"]))), "US")
+    named = {p.country for p in places(job["location"]) if p.country}
+    mode = job["work_mode"]
+    if prefs["country"] and named and not named & {home_country, "*"}:
+        no.append(("place", f"Outside your country: {job['location']}"))
+    elif mode == "remote":
+        if not prefs["remote_ok"]:
+            no.append(("mode", "Remote"))
+        needed = n.must_be_in(text)
+        home = next(iter(places(prefs["home_location"])), None)
+        if needed and home and home.state and all(p.state or p.country != home_country for p in needed) and home.state not in {p.state for p in needed}:
+            no.append(("place", "Remote, but you have to live in " + ", ".join(dict.fromkeys(p.city or p.state or p.country for p in needed))))
+    else:
+        if mode and not prefs[f"{mode}_ok"]:
+            no.append(("mode", mode.capitalize()))
+        elif not mode and not prefs["hybrid_ok"] and not prefs["onsite_ok"] and any(p.city for p in places(job["location"])):
+            no.append(("mode", "Not listed as remote"))
+        if far := _distance(job, prefs):
+            no.append(("place", far))
+
+    # What it is
+    floor = prefs["salary_min_annual"]
+    top = job["salary_max"] or job["salary_min"]
+    if floor and top and (job["salary_currency"] or "USD") == "USD" and top < floor:
+        no.append(("salary", f"Pays up to ${top:,.0f}"))
+    level = job["seniority"]
+    if level and prefs["seniority_include"] and level not in prefs["seniority_include"]:
+        no.append(("level", f"Level is {level}"))
+    elif level and level in prefs["seniority_exclude"]:
+        no.append(("level", f"Level is {level}"))
+    if job["job_type"] and prefs["job_types"] and job["job_type"] not in prefs["job_types"]:
+        no.append(("type", {"fulltime": "Full-time", "parttime": "Part-time"}.get(job["job_type"], job["job_type"].capitalize())))
+    if prefs["max_age_days"] and job["date_posted"]:
+        age = (today - date.fromisoformat(job["date_posted"])).days
+        if age > prefs["max_age_days"]:
+            no.append(("age", f"Posted {age} days ago"))
+    if len(text) > 600:  # shorter ones are only a preview
+        missing = [w for w in prefs["must_have_keywords"] if not _has(w, f"{title} {text}")]
+        if missing:
+            no.append(("words", "Doesn't mention " + ", ".join(missing)))
+    if hits := [w for w in prefs["dealbreaker_keywords"] if _has(w, f"{title} {text}")]:
+        no.append(("words", "Mentions " + ", ".join(hits)))
+    return no

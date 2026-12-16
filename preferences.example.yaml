@@ -1,0 +1,42 @@
+# What you want to see. ./jobs run copies this to preferences.yaml, which is the
+# one to edit. Everything starts blank, and blank means nothing is filtered out
+# for that reason. Only titles_include has to be filled in.
+#
+# Filters are re-applied to every stored job on each run, so loosening one brings
+# back jobs it had filtered out.
+
+# ---- Title ----
+# A job's title has to contain one of these. Upper/lower case doesn't matter.
+# Regular expressions work too: "ux(/ui)? designer"
+titles_include: []
+titles_exclude: []
+search_titles: []             # What to type into the job boards. Blank: uses titles_include
+
+# ---- Place ----
+country: ""                   # e.g. "US" filters out jobs that are only in other countries. Blank: job boards still search the US
+search_locations: []          # e.g. ["Chicago, IL", "Remote"]
+home_location: ""             # e.g. "Chicago, IL"
+commute_radius_miles: null    # From home, for hybrid and onsite jobs
+remote_ok: true
+hybrid_ok: true
+onsite_ok: true
+
+# ---- Job ----
+salary_min_annual: null       # Compared with the top of the listed range. No salary listed: let through
+seniority_include: []         # intern, junior, mid, senior, staff, principal, lead, manager, director, executive
+seniority_exclude: []         # Jobs that don't state a level are let through
+job_types: []                 # fulltime, parttime, contract, temporary, internship
+max_age_days: null            # Days since it was posted
+must_have_keywords: []        # The description has to contain all of these
+dealbreaker_keywords: []      # The description can't contain any of these
+company_blocklist: []
+
+# ---- Scoring ----
+# What you want in a role, team, company and product area, and what you don't.
+# Scores stay off until this is filled in.
+profile: ""
+
+# ---- Collecting ----
+job_boards: ["indeed", "linkedin", "google", "zip_recruiter", "glassdoor"]
+results_per_search: 40        # Per board, title and location
+notify_score: null            # e.g. 7: a Mac notification when new jobs score 7 or higher

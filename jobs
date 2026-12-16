@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs the collector. See README.md, or: ./jobs --help
+cd "$(dirname "$0")" || exit 1
+if [ ! -x .venv/bin/python ]; then
+  command -v uv >/dev/null || { echo "First install uv:  brew install uv"; exit 1; }
+  UV_PYTHON_INSTALL_DIR="$PWD/.python" uv sync --managed-python --python 3.12 || exit 1
+fi
+exec .venv/bin/python -m collector "$@"

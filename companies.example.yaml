@@ -1,0 +1,14 @@
+# Companies whose own careers pages get checked every day. ./jobs run copies this
+# to companies.yaml, which is the one to edit. Blank: only the job boards are used.
+#
+# The easy way to add one:  ./jobs add https://company.com/careers
+#
+# What an entry looks like for each hiring system:
+# - {name: Acme, ats: greenhouse, token: acme}
+# - {name: Acme, ats: lever, token: acme}
+# - {name: Acme, ats: ashby, token: acme}
+# - {name: Acme, ats: smartrecruiters, token: Acme}
+# - {name: Acme, ats: workday, tenant: acme, host: acme.wd5, site: Careers}
+#
+# Workday's three parts come from the address: {host}.myworkdayjobs.com/{site}
+# Workday sites sometimes block automated requests. The website says when that happens.

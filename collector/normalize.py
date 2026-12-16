@@ -1,0 +1,221 @@
+"""One job shape for every source, and the facts we work out ourselves from its text."""
+import html
+import re
+from dataclasses import dataclass, field
+
+from bs4 import BeautifulSoup
+
+from .geo import places
+
+
+@dataclass
+class Job:
+    source: str
+    source_job_id: str
+    url: str
+    company: str
+    title: str
+    location: str = ""
+    description: str = ""      # plain text; "## " starts a heading and "• " a bullet
+    mode_hint: str = ""        # what the source says: remote, hybrid or onsite
+    job_type: str = ""
+    salary_min: float | None = None
+    salary_max: float | None = None
+    salary_currency: str = ""
+    salary_interval: str = ""  # year, month, week, day or hour, before it is made annual
+    date_posted: str = ""      # YYYY-MM-DD
+    extra: dict = field(default_factory=dict)
+
+
+def clean(text):
+    return re.sub(r"\s+", " ", str(text or "")).strip()
+
+
+def to_text(markup):
+    """Turns a description's HTML into plain text that keeps headings and bullets."""
+    markup = markup or ""
+    if "&lt;" in markup and "<" not in markup:
+        markup = html.unescape(markup)  # Greenhouse sends it escaped
+    soup = BeautifulSoup(markup, "html.parser")
+    for tag in soup(["script", "style"]):
+        tag.decompose()
+    for br in soup("br"):
+        br.replace_with("\n")
+    for tag in soup(["h1", "h2", "h3", "h4", "h5", "h6"]):
+        tag.insert_before("\n\n## ")
+        tag.insert_after("\n\n")
+    for tag in soup("li"):
+        tag.insert_before("\n• ")
+        tag.insert_after("\n")
+    for tag in soup(["p", "div", "ul", "ol", "tr"]):
+        if tag.find_parent("li"):
+            continue
+        tag.insert_before("\n\n")
+        tag.insert_after("\n\n")
+    for tag in soup("p"):  # a paragraph that is all bold is a heading in practice
+        words = clean(tag.get_text())
+        bold = clean(" ".join(b.get_text() for b in tag(["strong", "b"])))
+        if words and words == bold and len(words) < 80 and not tag.find_parent("li"):
+            tag.insert_before("## ")
+    lines = [re.sub(r"[ \t\xa0​]+", " ", line).strip() for line in soup.get_text().split("\n")]
+    text = "\n".join(lines)
+    text = re.sub(r"(?m)^(?:## ?)+(?=\S)", "## ", text)
+    text = re.sub(r"(?m)^(?:## ?|• ?)$", "", text)
+    text = re.sub(r"(?m)^•\s*\n+", "• ", text)
+    text = re.sub(r"\n{2,}(?=• )(?<=• )", "\n", text)
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+# ---- matching keys ----
+
+LEVEL_WORDS = [
+    ("intern", r"interns?|internship|co-?op|apprentice(?:ship)?"),
+    ("executive", r"vp|vice president|head of|chief|svp|evp|cdo"),
+    ("director", r"director"),
+    ("manager", r"manager|mgr"),
+    ("principal", r"principal|distinguished|fellow"),
+    ("staff", r"staff"),
+    ("lead", r"lead"),
+    ("senior", r"senior|sr|snr|iii|iv|3|4"),
+    ("junior", r"junior|jr|entry[- ]level|associate|new grad(?:uate)?|graduate|early[- ]career|i|1"),
+    ("mid", r"mid|mid[- ]level|intermediate|ii|2"),
+]
+ANY_LEVEL = re.compile(r"\b(?:" + "|".join(p for _, p in LEVEL_WORDS[4:]) + r")\b\.?", re.I)
+
+
+def company_key(name):
+    name = re.sub(r"\([^)]*\)|\.com\b", " ", name or "", flags=re.I) if not (name or "").startswith("(") else name
+    name = re.sub(r"[^\w\s&]", " ", (name or "").lower().replace("&", " and "))
+    name = re.sub(r"\b(?:inc|incorporated|llc|ltd|limited|corp|corporation|co|company|plc|gmbh|pbc|lp|llp|sa|ag|bv|holdings|the)\b", " ", name)
+    return clean(name)
+
+
+def title_key(title):
+    title = re.sub(r"\((?:[^)]*\b(?:remote|hybrid|onsite|on-site|contract|full[- ]?time|m/f|f/m|all genders|usa?|w2)\b[^)]*)\)", " ", title or "", flags=re.I)
+    title = re.sub(r"\b(?:remote|hybrid|on-?site)\b", " ", title, flags=re.I)
+    return clean(re.sub(r"[^\w\s]", " ", ANY_LEVEL.sub(" ", title)).lower()).replace("_", " ")
+
+
+def location_key(location):
+    """"New York, NY, USA" and "New York City, New York" give the same key."""
+    found = {"/".join(filter(None, (p.country, p.state, p.city))).lower() for p in places(location)}
+    if re.search(r"\bremote\b", location or "", re.I):
+        found.add("remote")
+    return "+".join(sorted(found)) or clean(location).lower()
+
+
+def dedupe_key(company, title, location):
+    return f"{company_key(company)}|{title_key(title)}|{location_key(location)}"
+
+
+def title_level(title):
+    for level, words in LEVEL_WORDS:
+        if re.search(rf"\b(?:{words})\b", title or "", re.I):
+            return level
+    return ""
+
+
+# ---- facts ----
+
+def seniority(title, description):
+    if level := title_level(title):
+        return level
+    years = [int(n) for n in re.findall(r"(\d{1,2})\s*(?:\+|-\s*\d+|–\s*\d+|to \d+)?\s*(?:\+ )?years?(?:['’])?\s+(?:of\s+)?(?:\w+\s+){0,4}experience", description or "", re.I)]
+    years = [n for n in years if n <= 15]
+    if not years:
+        return ""
+    return "senior" if max(years) >= 5 else "mid" if max(years) >= 2 else "junior"
+
+
+TYPE_WORDS = [("internship", r"intern(?:ship)?"), ("contract", r"contract(?:or)?|freelance|fixed[- ]term|1099|c2c"),
+              ("temporary", r"temp(?:orary)?|seasonal"), ("parttime", r"part[- _]?time"), ("fulltime", r"full[- _]?time|permanent|regular|employee")]
+
+
+def job_type(text):
+    for kind, words in TYPE_WORDS:
+        if re.search(rf"\b(?:{words})\b", str(text or ""), re.I):
+            return kind
+    return ""
+
+
+HOURS = {"year": 1, "month": 12, "week": 52, "day": 260, "hour": 2080}
+INTERVALS = {"yearly": "year", "annual": "year", "annually": "year", "monthly": "month", "weekly": "week", "daily": "day", "hourly": "hour"}
+
+
+def annual(amount, interval):
+    """A yearly figure. Pay that can't be a yearly salary as labelled gives None."""
+    if not amount:
+        return None
+    interval = INTERVALS.get((interval or "year").lower(), (interval or "year").lower())
+    if interval == "year" and amount < 500:  # labelled yearly, but clearly hourly
+        interval = "hour"
+    value = round(amount * HOURS.get(interval, 1))
+    return value if 10_000 <= value <= 3_000_000 else None
+
+
+MONEY = r"(?:US|USD|CA|CAD|AU)?\s?([$£€])\s?(\d{1,3}(?:,\d{3})+|\d{2,6})(?:\.\d{1,2})?\s?([kK])?(?![\d,]*\s?(?:[MB]\b|million|billion))"
+RANGE = re.compile(MONEY + r"(?:\s*(?:USD|CAD|GBP|EUR))?(?:\s*(?:per|/|a|an)\s*(?:year|yr|hour|hr|annum))?\s*(?:-|–|—|to|and|through)\s*(?:US|USD|CA|CAD)?\s?[$£€]?\s?(\d{1,3}(?:,\d{3})+|\d{2,6})(?:\.\d{1,2})?\s?([kK])?(?!\s?(?:[MB]\b|million|billion))(?=(.{0,40}))", re.S)
+
+
+def salary_from_text(text):
+    """Looks for a pay range in the description. → (min, max, currency) in yearly pay, or None."""
+    lows, highs, currency = [], [], ""
+    for m in RANGE.finditer(text or ""):
+        sign, low, low_k, high, high_k, after = m.groups()
+        low, high = (float(v.replace(",", "")) for v in (low, high))
+        if high_k or low_k:
+            low, high = low * 1000 if low < 1000 else low, high * 1000 if high < 1000 else high
+        hourly = high < 500 and re.search(r"hour|hr\b|hourly", m[0] + after, re.I)
+        if high < low or (not hourly and not 30_000 <= low <= high <= 1_500_000):
+            continue
+        low, high = annual(low, "hour" if hourly else "year"), annual(high, "hour" if hourly else "year")
+        if low and high:
+            lows.append(low)
+            highs.append(high)
+            currency = currency or {"$": "USD", "£": "GBP", "€": "EUR"}[sign]
+    return (min(lows), max(highs), currency) if lows else None
+
+
+N = r"(?:\d|one|two|three|four|five)"
+FIVE_DAYS = re.compile(r"\b(?:5|five)\s*days?\s*(?:a|per|each|/)?\s*(?:week\s*)?,?\s*(?:in|at|from|on)\b[\s-]*(?:the\s|our\s)?(?:\w+\s){0,2}(?:office|site|person|studio)", re.I)
+HYBRID = re.compile("|".join([
+    r"\bhybrid[\s-]+(?:\w+[\s-]+)?(?:work|role|position|schedule|model|environment|set-?up|arrangement|policy|basis|opportunity|job|office|team|approach)\b",
+    r"\b(?:work(?:ing)?|role|position|job) (?:is |will be |would be )?(?:a )?hybrid\b",
+    r"\b(?:location|workplace|work) ?(?:type|model|arrangement|style)?\s*[:–-]\s*(?:\w+, )?hybrid\b",
+    r"\(hybrid\)",
+    rf"\b{N}\s*(?:(?:-|–|to|or)\s*{N})?\s*\+?\s*days?\s*(?:a|per|each|/|every)\s*week,?\s*(?:in|at|from|on|working)\b[\s-]*(?:from )?(?:the |our |an |a )?(?:[\w-]+ ){{0,3}}(?:office|site|person|studio|hub|hq)",
+    rf"\b{N}\s*(?:(?:-|–|to|or)\s*{N})?\s*\+?\s*days?\s*(?:in|on)[\s-]?(?:the[\s-]|our[\s-])?(?:office|site|person)",
+    rf"\b(?:in[\s-](?:the[\s-]|our[\s-])?(?:\w+ )?office|on-?site|in[\s-]person)\b[^.\n]{{0,40}}\b{N}\s*(?:(?:-|–|to|or)\s*{N})?\s*\+?\s*(?:x|times|days?)\s*(?:a|per|each|/)\s*week",
+]), re.I)
+REMOTE = re.compile(r"\b(?:fully|100%|completely|entirely) remote\b|\bremote[\s-]first\b|\bremote (?:or|and|/) ?hybrid\b|\bhybrid (?:or|and|/) ?(?:\w+ )?remote\b|\bwork (?:from|remotely from) anywhere\b|\bremotely (?:in|from|within|across)\b|\b(?:this|the) (?:role|position|job) (?:is|can be) (?:\w+ )?(?:open to )?remote\b|\bremote (?:within|in|from|across) the (?:us|u\.s\.|united states)\b|\bremote[\s-]friendly\b", re.I)
+ONSITE = re.compile(r"\b(?:this|the) (?:role|position|job) is (?:\w+ )?(?:based )?(?:on-?site|in[\s-]office|in[\s-]person)\b|\bon-?site (?:role|position|only)\b|\bnot (?:a )?remote\b|\bno remote\b|\bin[\s-]person (?:role|position|team|culture|company)\b", re.I)
+
+
+def work_mode(title, location, description, hint=""):
+    """Our own call: remote, hybrid, onsite or "" when nothing says. A board's
+    "remote" label loses to a description that asks for days in an office."""
+    description = description or ""
+    said_remote = bool(REMOTE.search(description))
+    if FIVE_DAYS.search(description) and not said_remote:
+        return "onsite"
+    if re.search(r"\bremote(?: or |/| & | and |, ?)hybrid\b|\bhybrid(?: or |/| & | and |, ?)remote\b", f"{title} {location}", re.I):
+        return "remote"
+    if hint == "hybrid" or re.search(r"\bhybrid\b", f"{title} {location}", re.I):
+        return "hybrid"
+    if HYBRID.search(description) and not said_remote:
+        return "hybrid"
+    if ONSITE.search(description) and not said_remote:
+        return "onsite"
+    if hint == "remote" or re.search(r"\bremote\b|work from home|\banywhere\b", f"{title} {location}", re.I):
+        return "remote"
+    return hint or ("remote" if said_remote else "")
+
+
+MUST_BE_IN = re.compile(r"\b(?:must|need to|required to|have to)\s+(?:currently\s+)?(?:be\s+)?(?:physically\s+)?(?:located|based|reside|live|residing)\s+(?:in|within|near):?\s+([^.\n]{3,160})"
+                        r"|\bcandidates (?:who|that) (?:currently )?(?:reside|live|are (?:located|based)) in:?\s+([^.\n]{3,160})", re.I)
+
+
+def must_be_in(description):
+    """Places the description says you have to live in, or ()."""
+    m = MUST_BE_IN.search(description or "")
+    return places(re.sub(r"\b(?:the following(?: states| locations)?|one of|either|the)\b", " ", m[1] or m[2])) if m else ()

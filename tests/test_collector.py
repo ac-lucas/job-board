@@ -1,0 +1,285 @@
+"""Run with: .venv/bin/python -m unittest"""
+import contextlib
+import io
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+import yaml
+
+from collector import db as store, filters, firebase, run, score
+from collector.config import ROOT, SettingsError, check_prefs
+from collector.detect import candidates
+from collector.geo import places
+from collector.normalize import Job, annual, dedupe_key, must_be_in, salary_from_text, seniority, title_key, to_text, work_mode
+
+TODAY = date(2026, 12, 15)
+
+
+def prefs(**changes):
+    mine = {"titles_include": ["product designer", "ux designer"], "country": "US", "job_types": ["fulltime"], "max_age_days": 30}
+    return check_prefs({**blank(), **mine, **changes})
+
+
+def blank():
+    return yaml.safe_load((ROOT / "preferences.example.yaml").read_text())
+
+
+def job(**changes):
+    base = dict(source="greenhouse", source_job_id="1", url="https://x.co/1", company="Acme", title="Product Designer", location="Chicago, IL", description="Design things. " * 60, date_posted="2026-12-14")
+    return Job(**{**base, **changes})
+
+
+def why(p, **changes):
+    """The kinds of rejection a job gets."""
+    db = store.connect(":memory:")
+    store.save(db, job(**changes))
+    row = dict(db.execute("SELECT * FROM jobs").fetchone())
+    return [k for k, _ in filters.check(row | filters.derive(row), p, TODAY)]
+
+
+class Places(unittest.TestCase):
+    def test_places(self):
+        for text, expected in {
+            "San Francisco, CA • New York, NY • United States": ["US/CA/San Francisco", "US/NY/New York City", "US//"],
+            "New York, New York, United States": ["US/NY/New York City"], "NYC": ["US/NY/New York City"],
+            "Washington, D.C.": ["US/DC/Washington, D.C."], "Seattle, Washington": ["US/WA/Seattle"], "Remote - DC": ["US/DC/Washington, D.C."],
+            "Toronto, ON, Canada": ["CA//Toronto"], "Ontario, CA": ["US/CA/Ontario"], "London": ["GB//London"], "Berlin, DE": ["DE//Berlin"],
+            "Wilmington, DE": ["US/DE/Wilmington"], "Remote-Friendly (Travel-Required) | Canada": ["CA//"], "San Francisco Bay Area or Remote": ["US/CA/San Francisco"],
+            "US-CA-San Francisco": ["US/CA/San Francisco"], "Austin TX": ["US/TX/Austin"], "Sydney Or Melbourne": ["AU//Sydney", "AU//Melbourne"],
+            "Strava New York": ["US/NY/New York City"], "Portland, OR; Salt Lake City, UT": ["US/OR/Portland", "US/UT/Salt Lake City"],
+            "Remote": [], "Hybrid": [], "2 Locations": [], "": [], "Georgia": ["US/GA/"], "Remote, EMEA": ["-//"], "St. Louis, MO": ["US/MO/St. Louis"], "Saint Louis, MO": ["US/MO/St. Louis"],
+        }.items():
+            self.assertEqual([f"{p.country}/{p.state}/{p.city}" for p in places(text)], expected, text)
+
+
+class Facts(unittest.TestCase):
+    def test_work_mode(self):
+        for expected, args in [
+            ("hybrid", ("Product Designer", "Remote", "We ask for 3 days a week in our SF office.", "remote")),
+            ("hybrid", ("Product Designer", "New York", "This is a hybrid role.", "")),
+            ("hybrid", ("Product Designer", "New York", "You will be in the office 2-3 days per week.", "")),
+            ("remote", ("Product Designer", "Remote - US", "Build hybrid cloud tools.", "")),
+            ("remote", ("Product Designer", "New York; United States", "Held from one of our hubs or remotely in the United States.", "")),
+            ("remote", ("Product Designer", "Boston", "You will be fully remote. Future models could involve a hybrid presence.", "")),
+            ("onsite", ("Product Designer", "Remote", "We work five days a week in the office.", "remote")),
+            ("", ("Product Designer", "Chicago, IL", "Design things.", "")),
+        ]:
+            self.assertEqual(work_mode(*args), expected, args)
+
+    def test_salary(self):
+        self.assertEqual(salary_from_text("The range is $149,040.00 - $195,615.00 per year."), (149040, 195615, "USD"))
+        self.assertEqual(salary_from_text("Pay: $120K–$150K"), (120000, 150000, "USD"))
+        self.assertEqual(salary_from_text("$60 - $75 per hour"), (124800, 156000, "USD"))
+        self.assertEqual(salary_from_text("NY: $150,000 - $180,000. Elsewhere: $130,000 - $160,000"), (130000, 180000, "USD"))
+        for text in ("We raised $50M-$100M", "from $100 million to $200 million", "a $500 - $1,000 stipend", "£5 to £10 off", ""):
+            self.assertIsNone(salary_from_text(text), text)
+        self.assertEqual(annual(65, "hourly"), 135200)
+        self.assertIsNone(annual(None, "year"))
+
+    def test_seniority(self):
+        self.assertEqual(seniority("Sr. Product Designer", ""), "senior")
+        self.assertEqual(seniority("Product Designer II", ""), "mid")
+        self.assertEqual(seniority("Product Designer", "You have 5+ years of product design experience"), "senior")
+        self.assertEqual(seniority("Product Designer", "Founded 20 years ago"), "")
+
+    def test_must_be_in(self):
+        self.assertEqual([p.state for p in must_be_in("You must be located in California or New York.")], ["CA", "NY"])
+        self.assertEqual(must_be_in("You must love design."), ())
+
+    def test_text(self):
+        self.assertEqual(to_text("&lt;h2&gt;About&lt;/h2&gt;&lt;ul&gt;&lt;li&gt;&lt;p&gt;One&lt;/p&gt;&lt;/li&gt;&lt;li&gt;Two&lt;/li&gt;&lt;/ul&gt;").split("\n\n")[0], "## About")
+        self.assertIn("• One", to_text("<ul><li><p>One</p></li></ul>"))
+
+
+class Filters(unittest.TestCase):
+    def test_passes(self):
+        self.assertEqual(why(prefs()), [])
+
+    def test_each_filter(self):
+        long = "We use Figma daily. " * 50
+        for expected, p, changes in [
+            (["title"], {}, {"title": "Software Engineer"}),
+            (["title"], {"titles_exclude": ["staff"]}, {"title": "Staff Product Designer"}),
+            (["company"], {"company_blocklist": ["ACME, Inc."]}, {}),
+            (["place"], {}, {"location": "London, UK"}),
+            ([], {}, {"location": "London, UK; Chicago, IL"}),
+            (["mode"], {"remote_ok": False}, {"location": "Remote"}),
+            (["mode"], {"hybrid_ok": False}, {"mode_hint": "hybrid"}),
+            (["place"], {"search_locations": ["New York, NY"]}, {}),
+            ([], {"search_locations": ["New York, NY", "Remote"]}, {"location": "Remote"}),
+            ([], {"search_locations": ["New York, NY"]}, {"location": "Brooklyn, NY"}),
+            ([], {"home_location": "Evanston, IL", "commute_radius_miles": 20}, {}),
+            (["place"], {"home_location": "Evanston, IL", "commute_radius_miles": 20}, {"location": "Milwaukee, WI"}),
+            (["place"], {"home_location": "Chicago, IL"}, {"location": "Remote", "description": "You must reside in California or Texas."}),
+            (["salary"], {"salary_min_annual": 150000}, {"salary_min": 100000, "salary_max": 140000}),
+            ([], {"salary_min_annual": 150000}, {"salary_min": 100000, "salary_max": 160000}),
+            ([], {"salary_min_annual": 150000}, {}),
+            (["level"], {"seniority_exclude": ["staff"]}, {"title": "Staff Product Designer"}),
+            (["level"], {"seniority_include": ["senior"]}, {"title": "Junior Product Designer"}),
+            (["type"], {}, {"title": "Product Designer (Contract)"}),
+            ([], {}, {"title": "Product Designer, B2B"}),
+            (["age"], {}, {"date_posted": "2026-11-01"}),
+            (["words"], {"must_have_keywords": ["Sketch"]}, {"description": long}),
+            ([], {"must_have_keywords": ["figma"]}, {"description": long}),
+            (["words"], {"dealbreaker_keywords": ["figma"]}, {"description": long}),
+        ]:
+            self.assertEqual(why(prefs(**p), **changes), expected, (p, changes))
+
+    def test_blank_settings_filter_nothing_but_titles(self):
+        p = check_prefs({**blank(), "titles_include": ["product designer"]})
+        for changes in ({"date_posted": "2020-01-01"}, {"location": "London, UK"}, {"title": "Product Designer (Contract)"}, {"title": "Product Designer Intern"}):
+            self.assertEqual(why(p, **changes), [], changes)
+        self.assertEqual(why(p, title="Nurse"), ["title"])
+
+    def test_a_run_needs_titles(self):
+        with mock.patch.object(run.config, "load_prefs", lambda: check_prefs(blank())), mock.patch.object(run.config, "load_companies", lambda: []):
+            with self.assertRaises(SettingsError):
+                run.run(sync=False)
+
+    def test_settings_mistakes_are_named(self):
+        for bad in ({"job_types": ["full-time"]}, {"titles_include": ["("]}, {"salary_min_annual": "120k"}):
+            with self.assertRaises(SettingsError):
+                prefs(**bad)
+
+
+class Duplicates(unittest.TestCase):
+    def setUp(self):
+        self.db = store.connect(":memory:")
+
+    def count(self):
+        return self.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0]
+
+    def test_same_job_on_three_boards(self):
+        self.assertEqual(store.save(self.db, job(source="linkedin", source_job_id="a", company="Acme Inc.", location="Chicago, Illinois, USA", description="short")), "new")
+        self.assertEqual(store.save(self.db, job(source="indeed", source_job_id="b", title="Product Designer (Remote)")), "copy")
+        self.assertEqual(store.save(self.db, job()), "copy")
+        self.assertEqual(store.save(self.db, job()), "seen")
+        self.assertEqual(self.count(), 1)
+        row = self.db.execute("SELECT * FROM jobs").fetchone()
+        self.assertEqual((row["source"], row["company"]), ("greenhouse", "Acme"))  # the company's own page wins
+        self.assertEqual(self.db.execute("SELECT COUNT(*) FROM job_sources").fetchone()[0], 3)
+
+    def test_levels_stay_separate(self):
+        store.save(self.db, job())
+        store.save(self.db, job(source_job_id="2", title="Senior Product Designer"))
+        store.save(self.db, job(source_job_id="3", title="Staff Product Designer"))
+        self.assertEqual(self.count(), 3)
+
+    def test_teams_stay_separate(self):
+        store.save(self.db, job(title="Product Designer, Growth"))
+        store.save(self.db, job(source_job_id="2", title="Product Designer, Payments"))
+        self.assertEqual(self.count(), 2)
+
+    def test_one_opening_in_many_cities(self):
+        for _ in range(2):
+            for i, city in enumerate(["Chicago, IL", "Austin, TX", "Denver, CO"]):
+                store.save(self.db, job(source_job_id=str(i), location=city))
+        self.assertEqual(self.count(), 1)
+        self.assertEqual(self.db.execute("SELECT location FROM jobs").fetchone()[0], "Chicago, IL; Austin, TX; Denver, CO")
+
+    def test_same_post_under_another_company_name(self):
+        text = " ".join(f"Sentence {i} about this one opening." for i in range(60))
+        store.save(self.db, job(source="indeed", source_job_id="a", company="Amazon.com", description=text))
+        store.save(self.db, job(source="glassdoor", source_job_id="b", company="Amazon.com Services LLC", description=text.replace(". ", ".\n• ")))
+        store.save(self.db, job(source="linkedin", source_job_id="c", company="Amazon", description=""))
+        self.assertEqual(self.count(), 1)
+
+    def test_keys(self):
+        self.assertEqual(dedupe_key("Acme, Inc.", "Sr. Product Designer", "New York, NY, USA"), dedupe_key("ACME", "Product Designer II", "New York City, New York"))
+        self.assertEqual(title_key("Senior Product Designer - Growth (Remote)"), "product designer growth")
+
+    def test_saved_jobs_survive_filters(self):
+        store.save(self.db, job(date_posted="2020-01-01"))
+        self.db.execute("UPDATE jobs SET status = 'saved'")
+        store.refilter(self.db, prefs())
+        self.assertEqual(self.db.execute("SELECT hard_filter_pass FROM jobs").fetchone()[0], 1)
+
+    def test_closed_after_two_weeks(self):
+        store.save(self.db, job(), "2026-12-01T00:00:00+00:00")
+        store.save(self.db, job(source_job_id="2", title="UX Designer"), "2026-12-16T00:00:00+00:00")
+        store.mark_closed(self.db)
+        self.assertEqual([r[0] for r in self.db.execute("SELECT probably_closed FROM jobs ORDER BY first_seen_at")], [1, 0])
+
+
+class Runs(unittest.TestCase):
+    def test_one_broken_source_costs_nothing(self):
+        def broken(trip):
+            raise RuntimeError("changed format")
+        sources = {"linkedin": lambda trip: [job(source="linkedin", source_job_id="a", company="Acme Inc")], "indeed": broken, "greenhouse": lambda trip: [job(date_posted=date.today().isoformat())]}
+        db = store.connect(":memory:")
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
+                run, all_sources=lambda trip: sources, notify=mock.DEFAULT), mock.patch.object(run.config, "DATA", Path(folder)), mock.patch.object(
+                run.config, "load_prefs", lambda: prefs(profile="")), mock.patch.object(run.config, "load_companies", lambda: []), mock.patch.object(
+                run.store, "connect", lambda: db), contextlib.redirect_stdout(io.StringIO()):
+            summary = run.run(sync=False)
+        self.assertEqual((summary["new"], summary["passing"]), (1, 1))
+        self.assertIn("changed format", summary["sources"]["indeed"]["problems"][0])
+        self.assertEqual(db.execute("SELECT source FROM jobs").fetchone()[0], "greenhouse")
+
+
+class Sync(unittest.TestCase):
+    def test_phone_changes_come_back_and_private_parts_stay_put(self):
+        db = store.connect(":memory:")
+        store.save(db, job(date_posted="2020-01-01"))
+        job_id = db.execute("SELECT id FROM jobs").fetchone()[0]
+        cloud = object.__new__(firebase.Firebase)
+        cloud._call = mock.Mock(return_value={job_id: {"status": "saved", "notes": "Ask Sam"}, "gone": {"status": "hidden"}})
+        cloud.pull(db)
+        store.refilter(db, prefs())
+        sent = firebase.payload(db, {"at": "now"})
+        self.assertEqual(tuple(db.execute("SELECT status, notes FROM jobs").fetchone()), ("saved", "Ask Sam"))
+        self.assertEqual(set(sent), {"list", "details", "rejected", "run"})  # never triage or visit
+        self.assertEqual(sent["list"][job_id]["sources"], {"greenhouse": True})
+
+
+class Scores(unittest.TestCase):
+    def client(self, *answers):
+        answers, self.asked = list(answers), []
+        def create(**request):
+            self.asked.append(request)
+            return SimpleNamespace(content=[SimpleNamespace(type="text", text=answers.pop(0))])
+        return SimpleNamespace(messages=SimpleNamespace(create=create))
+
+    def scored(self, client):
+        db = store.connect(":memory:")
+        store.save(db, job())
+        store.refilter(db, prefs(max_age_days=None))
+        result = score.run(db, prefs(profile="Small teams."), client=client)
+        score.run(db, prefs(profile="Small teams."), client=client)  # never scored twice
+        return result, dict(db.execute("SELECT * FROM jobs").fetchone())
+
+    def test_score(self):
+        result, row = self.scored(self.client('{"score": 8, "reason": "Fits.", "flags": ["agency"]}'))
+        self.assertEqual((result, row["score"], row["score_flags"]), ({"scored": 1}, 8, '["agency"]'))
+
+    def test_bad_answer_twice(self):
+        _, row = self.scored(self.client("nope", '{"score": 99, "reason": "", "flags": []}'))
+        self.assertEqual((row["score"], len(self.asked)), (None, 2))
+
+    def test_no_profile(self):
+        db = store.connect(":memory:")
+        store.save(db, job())
+        store.refilter(db, prefs(max_age_days=None))
+        self.assertIn("profile", score.run(db, prefs(profile=""))["note"])
+
+
+class Detect(unittest.TestCase):
+    def test_addresses(self):
+        for text, expected in {
+            "https://job-boards.greenhouse.io/figma/jobs/123": {"ats": "greenhouse", "token": "figma"},
+            '<script src="https://boards.greenhouse.io/embed/job_board/js?for=airbnb">': {"ats": "greenhouse", "token": "airbnb"},
+            "https://jobs.lever.co/palantir/abc": {"ats": "lever", "token": "palantir"},
+            "https://jobs.eu.lever.co/acme": {"ats": "lever", "token": "acme", "region": "eu"},
+            "https://jobs.ashbyhq.com/linear": {"ats": "ashby", "token": "linear"},
+            "https://jobs.smartrecruiters.com/Canva/1": {"ats": "smartrecruiters", "token": "Canva"},
+            "https://salesforce.wd12.myworkdayjobs.com/en-US/External_Career_Site/job/x": {"ats": "workday", "tenant": "salesforce", "host": "salesforce.wd12", "site": "External_Career_Site"},
+        }.items():
+            self.assertEqual(candidates(text)[0], expected, text)
+
+
+if __name__ == "__main__":
+    unittest.main()

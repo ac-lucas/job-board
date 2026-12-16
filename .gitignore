@@ -1,0 +1,11 @@
+# Private: this repo is public. Filters, target companies, keys and jobs stay on this Mac.
+.env
+preferences.yaml
+companies.yaml
+data/
+
+.venv/
+.python/
+__pycache__/
+*.pyc
+.DS_Store

@@ -1,0 +1,186 @@
+"""data/jobs.db: every job ever seen, where it was found, and what each run did."""
+import hashlib
+import json
+import re
+import sqlite3
+from datetime import datetime, timedelta, timezone
+
+from rapidfuzz import fuzz
+
+from . import normalize as n
+from .config import DATA
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY,
+  dedupe_key TEXT NOT NULL, company_key TEXT NOT NULL, title_key TEXT NOT NULL, location_key TEXT NOT NULL, title_level TEXT NOT NULL,
+  source TEXT NOT NULL, source_job_id TEXT NOT NULL, url TEXT NOT NULL,
+  company TEXT NOT NULL, title TEXT NOT NULL, location TEXT NOT NULL,
+  mode_hint TEXT NOT NULL DEFAULT '', is_remote INTEGER, work_mode TEXT NOT NULL DEFAULT '',
+  job_type TEXT NOT NULL DEFAULT '',
+  salary_min REAL, salary_max REAL, salary_currency TEXT NOT NULL DEFAULT '', salary_interval TEXT NOT NULL DEFAULT '',
+  seniority TEXT NOT NULL DEFAULT '', description TEXT NOT NULL DEFAULT '',
+  date_posted TEXT, first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
+  probably_closed INTEGER NOT NULL DEFAULT 0,
+  hard_filter_pass INTEGER, reject_kind TEXT, reject_reason TEXT,
+  score INTEGER, score_reason TEXT, score_flags TEXT, scored_at TEXT,
+  status TEXT NOT NULL DEFAULT 'new', notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS jobs_key ON jobs (dedupe_key);
+CREATE INDEX IF NOT EXISTS jobs_title ON jobs (title_key);
+CREATE INDEX IF NOT EXISTS jobs_company ON jobs (company_key);
+CREATE TABLE IF NOT EXISTS job_sources (
+  job_id TEXT NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+  source TEXT NOT NULL, source_job_id TEXT NOT NULL, url TEXT NOT NULL, location TEXT NOT NULL,
+  first_seen_at TEXT NOT NULL, last_seen_at TEXT NOT NULL,
+  PRIMARY KEY (source, source_job_id)
+);
+CREATE INDEX IF NOT EXISTS sources_job ON job_sources (job_id);
+CREATE TABLE IF NOT EXISTS runs (started_at TEXT PRIMARY KEY, finished_at TEXT, mode TEXT, summary TEXT);
+"""
+# Company pages are the original, so their details win over a job board's copy.
+OFFICIAL = {"greenhouse", "lever", "ashby", "smartrecruiters", "workday"}
+SIMILAR = 92
+CLOSED_AFTER = 14  # days
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+def connect(path=None):
+    DATA.mkdir(exist_ok=True)
+    db = sqlite3.connect(path or DATA / "jobs.db")
+    db.row_factory = sqlite3.Row
+    db.executescript("PRAGMA foreign_keys = ON;" + SCHEMA)
+    return db
+
+
+def _same_place(a, b):
+    a, b = set(filter(None, a.split("+"))), set(filter(None, b.split("+")))
+    if not a or not b or a & b:
+        return True
+    return any(x.startswith(y + "/") or y.startswith(x + "/") for x in a for y in b)  # "us" and "us/ny/new york city"
+
+
+def find_match(db, job, keys):
+    """The stored job this one is a copy of, or None."""
+    for row in db.execute("SELECT * FROM jobs WHERE company_key = ? ORDER BY dedupe_key = ? DESC, last_seen_at DESC", (keys["company_key"], keys["dedupe_key"])):
+        # A "Senior" and a plain "Product Designer" opening at one company are two
+        # jobs. Only a board that left the level out of its copy gets the benefit of the doubt.
+        if row["title_level"] != keys["title_level"]:
+            if row["title_level"] and keys["title_level"]:
+                continue
+            if db.execute("SELECT 1 FROM job_sources WHERE job_id = ? AND source = ?", (row["id"], job.source)).fetchone():
+                continue
+        if row["dedupe_key"] == keys["dedupe_key"]:
+            return row
+        if fuzz.token_sort_ratio(row["title_key"], keys["title_key"]) >= SIMILAR and _same_place(row["location_key"], keys["location_key"]):
+            return row
+        if _other_city(db, row, job):
+            return row
+    # The same post under another company name: "Amazon" and "Amazon.com Services LLC"
+    if len(job.description) > 800:
+        for row in db.execute("SELECT * FROM jobs WHERE title_key = ? AND title_level = ? AND company_key != ?", (keys["title_key"], keys["title_level"], keys["company_key"])):
+            if _same_place(row["location_key"], keys["location_key"]) and _same_text(row["description"], job.description):
+                return row
+    return None
+
+
+def _same_text(a, b):
+    a, b = (re.sub(r"\W+", " ", t)[:5000] for t in (a, b))  # boards keep different bullets and line breaks
+    return min(len(a), len(b)) > 400 and fuzz.ratio(a, b) >= 95
+
+
+def _other_city(db, row, job):
+    """One opening posted once per city: same board, title and text, only the place differs."""
+    return (row["title"].lower() == job.title.lower()
+            and db.execute("SELECT 1 FROM job_sources WHERE job_id = ? AND source = ?", (row["id"], job.source)).fetchone()
+            and n.work_mode(row["title"], "", row["description"], row["mode_hint"]) == n.work_mode(job.title, "", job.description, job.mode_hint)
+            and _same_text(row["description"], job.description))
+
+
+def _gather_places(db, job_id):
+    """A job's location is every city its main source posted it in."""
+    job = db.execute("SELECT source, location, company_key, title_key FROM jobs WHERE id = ?", (job_id,)).fetchone()
+    posted = db.execute("SELECT location FROM job_sources WHERE job_id = ? AND source = ? ORDER BY first_seen_at, rowid", (job_id, job["source"]))
+    location = "; ".join(dict.fromkeys(part.strip() for r in posted for part in r["location"].split(";") if part.strip()))
+    if location and location != job["location"]:
+        key = n.location_key(location)
+        db.execute("UPDATE jobs SET location = ?, location_key = ?, dedupe_key = ? WHERE id = ?", (location, key, f"{job['company_key']}|{job['title_key']}|{key}", job_id))
+
+
+def save(db, job, at=None):
+    """Stores a fetched job. → "new", "copy" (a known job found somewhere else) or "seen"."""
+    at = at or now()
+    ck, tk, lk = n.company_key(job.company), n.title_key(job.title), n.location_key(job.location)
+    keys = {"dedupe_key": f"{ck}|{tk}|{lk}", "company_key": ck, "title_key": tk, "location_key": lk, "title_level": n.title_level(job.title)}
+    known = db.execute("SELECT job_id FROM job_sources WHERE source = ? AND source_job_id = ?", (job.source, job.source_job_id)).fetchone()
+    row = db.execute("SELECT * FROM jobs WHERE id = ?", (known["job_id"],)).fetchone() if known else find_match(db, job, keys)
+    fields = {
+        "source": job.source, "source_job_id": job.source_job_id, "url": job.url, "company": job.company, "title": job.title, "location": job.location,
+        "mode_hint": job.mode_hint, "job_type": job.job_type, "salary_min": job.salary_min, "salary_max": job.salary_max,
+        "salary_currency": job.salary_currency, "salary_interval": job.salary_interval, "description": job.description, "date_posted": job.date_posted or None,
+    }
+    if row:
+        job_id, result = row["id"], "seen" if known else "copy"
+        same = job.source == row["source"] and job.source_job_id == row["source_job_id"]
+        if same or (job.source in OFFICIAL and row["source"] not in OFFICIAL):
+            changes = {**{k: v for k, v in fields.items() if v not in (None, "")}, **keys}
+            changes.pop("date_posted", None)
+        else:
+            changes = {k: v for k, v in fields.items() if v not in (None, "") and row[k] in (None, "")}
+            if changes.get("salary_min") is None or changes.get("salary_max") is None:  # never mix two sources' ranges
+                for k in ("salary_min", "salary_max", "salary_currency", "salary_interval"):
+                    changes.pop(k, None)
+            if row["source"] not in OFFICIAL and len(job.description) > len(row["description"]):
+                changes["description"] = job.description
+        dates = [d for d in (job.date_posted, row["date_posted"]) if d]
+        changes |= {"last_seen_at": at, "probably_closed": 0, "date_posted": min(dates) if dates else None}
+        db.execute(f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in changes)} WHERE id = ?", (*changes.values(), job_id))
+    else:
+        result, turn = "new", 0
+        while True:  # the same id comes back if the database is ever rebuilt, so saved notes still fit
+            job_id = hashlib.sha1(f"{keys['dedupe_key']}|{keys['title_level']}|{turn}".encode()).hexdigest()[:12]
+            if not db.execute("SELECT 1 FROM jobs WHERE id = ?", (job_id,)).fetchone():
+                break
+            turn += 1
+        record = {"id": job_id, **keys, **fields, "first_seen_at": at, "last_seen_at": at}
+        db.execute(f"INSERT INTO jobs ({', '.join(record)}) VALUES ({', '.join('?' * len(record))})", tuple(record.values()))
+    db.execute("""INSERT INTO job_sources VALUES (?, ?, ?, ?, ?, ?, ?)
+                  ON CONFLICT (source, source_job_id) DO UPDATE SET url = excluded.url, location = excluded.location, last_seen_at = excluded.last_seen_at""",
+               (job_id, job.source, job.source_job_id, job.url, job.location, at, at))
+    _gather_places(db, job_id)
+    return result
+
+
+def mark_closed(db):
+    """Counts back from the newest sighting, so a break from running doesn't close everything."""
+    newest = db.execute("SELECT MAX(last_seen_at) FROM jobs").fetchone()[0]
+    if newest:
+        cutoff = (datetime.fromisoformat(newest) - timedelta(days=CLOSED_AFTER)).isoformat(timespec="seconds")
+        db.execute("UPDATE jobs SET probably_closed = last_seen_at < ?", (cutoff,))
+
+
+def refilter(db, prefs):
+    """Re-applies the filters to every stored job. → rejections by kind, for the log."""
+    from . import filters
+    counts = {}
+    for row in db.execute("SELECT * FROM jobs").fetchall():
+        job = dict(row)
+        facts = filters.derive(job) if filters.title_ok(job["title"], prefs) else {}
+        reasons = filters.check(job | facts, prefs)
+        if row["status"] in ("saved", "applied"):  # picked by hand: never drops off the list
+            reasons = []
+        facts |= {"hard_filter_pass": int(not reasons), "reject_kind": reasons[0][0] if reasons else None,
+                  "reject_reason": ". ".join(r for _, r in reasons) or None}
+        if any(row[k] != v for k, v in facts.items()):
+            db.execute(f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in facts)} WHERE id = ?", (*facts.values(), row["id"]))
+        for kind in {k for k, _ in reasons}:
+            counts[kind] = counts.get(kind, 0) + 1
+    return counts
+
+
+def log_run(db, started, mode, summary):
+    db.execute("INSERT OR REPLACE INTO runs VALUES (?, ?, ?, ?)", (started, now(), mode, json.dumps(summary)))
+    db.commit()

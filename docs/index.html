@@ -1,0 +1,56 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
+<title>Job board</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23fff'/><rect x='2' y='11' width='28' height='11' fill='%23ffe640'/><path d='M6 8h20M6 16.500h20M6 25h12' stroke='%23141414' stroke-width='3'/></svg>">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="preload" href="vendor/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="locked">
+<div id="gate">
+  <h1>Job board</h1>
+  <p id="gate-text" role="status">Loading…</p>
+  <button type="button" id="sign-in" class="solid" hidden>Sign in with Google</button>
+  <button type="button" id="switch" hidden>Use a different account</button>
+</div>
+
+<div id="app">
+  <header>
+    <h1 id="headline"></h1>
+    <details id="run"><summary></summary><div></div></details>
+    <button type="button" id="sign-out" class="quiet">Sign out</button>
+  </header>
+
+  <nav id="tabs" aria-label="Lists"></nav>
+
+  <form id="filters" onsubmit="return false">
+    <input id="search" type="search" placeholder="Search" aria-label="Search titles and companies" autocomplete="off" enterkeyhint="search">
+    <button type="button" id="more" aria-expanded="false" aria-controls="options">Filters</button>
+    <div id="options">
+      <select id="mode" aria-label="Work mode"><option value="">Any work mode</option><option value="remote">Remote</option><option value="hybrid">Hybrid</option><option value="onsite">Onsite</option><option value="none">Mode not stated</option></select>
+      <select id="salary" aria-label="Salary"><option value="">Any salary</option></select>
+      <select id="score" aria-label="Score"><option value="">Any score</option></select>
+      <select id="source" aria-label="Source"><option value="">Any source</option></select>
+      <select id="posted" aria-label="Posted"><option value="">Posted any time</option><option value="1">Posted in the last day</option><option value="3">Posted in the last 3 days</option><option value="7">Posted in the last week</option><option value="14">Posted in the last 2 weeks</option></select>
+      <select id="sort" aria-label="Sort by"><option value="score">Highest score</option><option value="posted">Newest</option><option value="salary">Highest pay</option></select>
+      <label class="check" id="unlisted-label"><input type="checkbox" id="unlisted" checked> Keep jobs with no salary listed</label>
+      <button type="button" id="clear" class="quiet">Clear filters</button>
+    </div>
+  </form>
+
+  <main>
+    <section id="list" aria-label="Jobs"></section>
+    <aside id="panel" aria-label="Job details" hidden></aside>
+  </main>
+  <p id="keys">Keys: <kbd>j</kbd> <kbd>k</kbd> move, <kbd>s</kbd> save, <kbd>a</kbd> applied, <kbd>h</kbd> hide, <kbd>u</kbd> undo</p>
+</div>
+
+<div id="toast" role="status" hidden><span></span><button type="button">Undo</button></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

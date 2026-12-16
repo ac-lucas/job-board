@@ -1,0 +1,102 @@
+"""Settings: preferences.yaml, companies.yaml, .env, and where files live."""
+import os
+import re
+import shutil
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = ROOT / "data"
+ENV = ROOT / ".env"
+
+LEVELS = ["intern", "junior", "mid", "senior", "staff", "principal", "lead", "manager", "director", "executive"]
+TYPES = ["fulltime", "parttime", "contract", "temporary", "internship"]
+BOARDS = ["indeed", "linkedin", "google", "zip_recruiter", "glassdoor"]
+
+
+class SettingsError(Exception):
+    """Something in a settings file needs fixing. The message says what."""
+
+
+def load_env():
+    if not ENV.exists():
+        return
+    for line in ENV.read_text().splitlines():
+        name, eq, value = line.strip().partition("=")
+        value = value.strip().strip("\"'")
+        if eq and value and not name.startswith("#"):
+            os.environ.setdefault(name.strip(), value)
+
+
+def save_env(name, value):
+    """Writes one setting into .env, keeping the rest of the file."""
+    if not ENV.exists():
+        shutil.copy(ROOT / ".env.example", ENV)
+    ENV.chmod(0o600)
+    lines = ENV.read_text().splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith(f"{name}="):
+            lines[i] = f"{name}={value}"
+            break
+    else:
+        lines.append(f"{name}={value}")
+    ENV.write_text("\n".join(lines) + "\n")
+    os.environ[name] = value
+
+
+def _yaml(name):
+    path, example = ROOT / f"{name}.yaml", ROOT / f"{name}.example.yaml"
+    if not path.exists():
+        shutil.copy(example, path)
+        print(f"Made {path.name} from the example. Edit it to change what you get.")
+    try:
+        return yaml.safe_load(path.read_text()), yaml.safe_load(example.read_text())
+    except yaml.YAMLError as err:
+        raise SettingsError(f"{path.name} can't be read: {err}") from None
+
+
+def load_prefs():
+    mine, defaults = _yaml("preferences")
+    mine = mine or {}
+    unknown = set(mine) - set(defaults)
+    if unknown:
+        raise SettingsError(f"preferences.yaml has settings that don't exist: {', '.join(sorted(unknown))}")
+    return check_prefs({**defaults, **mine})
+
+
+def check_prefs(prefs):
+    for name in ("titles_include", "titles_exclude", "search_titles", "search_locations", "seniority_include", "seniority_exclude",
+                 "job_types", "must_have_keywords", "dealbreaker_keywords", "company_blocklist", "job_boards"):
+        value = prefs[name] = prefs[name] or []
+        if isinstance(value, str):
+            prefs[name] = [value]
+        elif not isinstance(value, list):
+            raise SettingsError(f"{name} in preferences.yaml has to be a list, like [\"one\", \"two\"]")
+        prefs[name] = [str(v) for v in prefs[name]]
+    for name in ("titles_include", "titles_exclude"):
+        for pattern in prefs[name]:
+            try:
+                re.compile(pattern)
+            except re.error as err:
+                raise SettingsError(f"{name} in preferences.yaml: \"{pattern}\" isn't a valid pattern ({err})") from None
+    for name, allowed in (("seniority_include", LEVELS), ("seniority_exclude", LEVELS), ("job_types", TYPES), ("job_boards", BOARDS)):
+        wrong = [v for v in prefs[name] if v not in allowed]
+        if wrong:
+            raise SettingsError(f"{name} in preferences.yaml: {', '.join(wrong)} isn't one of {', '.join(allowed)}")
+    for name in ("salary_min_annual", "commute_radius_miles", "max_age_days", "notify_score", "results_per_search"):
+        if prefs[name] is not None and not isinstance(prefs[name], (int, float)):
+            raise SettingsError(f"{name} in preferences.yaml has to be a plain number, like 120000")
+    prefs["profile"] = (prefs["profile"] or "").strip()
+    return prefs
+
+
+def load_companies():
+    mine, _ = _yaml("companies")
+    needs = {"greenhouse": ["token"], "lever": ["token"], "ashby": ["token"], "smartrecruiters": ["token"],
+             "workday": ["tenant", "host", "site"]}
+    for c in mine or []:
+        missing = [k for k in ["name", "ats", *needs.get(c.get("ats"), [])] if not c.get(k)]
+        if missing or c["ats"] not in needs:
+            raise SettingsError(f"companies.yaml: {c.get('name', c)} needs {', '.join(missing) or 'a known ats'}")
+    return mine or []

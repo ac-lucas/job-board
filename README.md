@@ -1,0 +1,62 @@
+# Job board
+
+https://ac-lucas.github.io/job-board/
+
+Collects jobs every day, removes duplicates, filters them, scores them, and shows them in one list that works on a phone.
+
+A collector runs on the Mac, because job boards block cloud servers. It keeps everything in SQLite and sends the list to Firebase. The website reads the list from Firebase, and sends back what gets saved, applied to, hidden or noted.
+
+**This repo is public.** Filters, target companies, keys and jobs stay out of it: `preferences.yaml`, `companies.yaml`, `.env` and `data/` are ignored by git.
+
+## Setting up
+
+1. Install [uv](https://docs.astral.sh/uv/) with `brew install uv`. The first `./jobs` command installs the rest inside this folder.
+2. Connect to Firebase. It opens a page to sign in with Google, then prints the rules for the next step:
+
+       ./jobs login
+
+3. Paste those rules into the Realtime Database rules in the Firebase console, next to the other apps' sections. Don't replace the others.
+
+       "jobs": {
+         ".read": "auth.uid === 'YOUR_ID'",
+         ".write": "auth.uid === 'YOUR_ID'"
+       }
+
+4. Put the job titles you want in `titles_include` in `preferences.yaml`. The other filters are optional and start blank. Scores need the `profile` section and an `ANTHROPIC_API_KEY` in `.env`.
+5. Add companies to check every day, one at a time. Without any, only the job boards are used:
+
+       ./jobs add https://company.com/careers
+
+6. Collect everything that's open now, then turn on the daily run:
+
+       ./jobs run --backfill
+       ./jobs schedule
+
+## Commands
+
+- `./jobs run`: collect now. `--only linkedin indeed` runs just those, `--no-sync` leaves Firebase alone
+- `./jobs refresh`: apply changes to `preferences.yaml` without collecting. `--rescore` scores everything again after changing the profile
+- `./jobs add https://company.com/careers`: work out a company's hiring system and add it to `companies.yaml`
+- `./jobs schedule --hour 7`: collect every day at that hour, or when the Mac next wakes. `--off` stops it
+- `./jobs site --local`: the website at http://localhost:8791, showing this Mac's jobs without signing in
+- `.venv/bin/python -m unittest`: the tests
+
+## Good to know
+
+- Each run looks back to the last one, so nothing is missed after a few days off.
+- A job that hasn't been seen for 14 days is marked as probably closed. Job boards are only asked for recent posts, so for jobs that aren't on a company's own page this is a guess.
+- Saved and applied jobs never get filtered out, even when you change the filters.
+- "Senior Product Designer" and "Product Designer" at the same company stay two jobs. One opening posted in several cities, or on several boards, is one.
+- LinkedIn slows down anonymous visitors, so it gets small searches with long pauses. Nothing here ever signs in to a job board.
+- A source that fails is noted on the website, under "Collected today", and in `data/logs`. The daily run's own log is `~/Library/Logs/job-board.log`.
+
+## Files
+
+- `collector/sources/`: one file per source. `boards.py` covers the big job boards, through [JobSpy](https://github.com/speedyapply/JobSpy)
+- `collector/normalize.py`: pay, level, remote or hybrid, and the keys for matching duplicates
+- `collector/filters.py`, `collector/score.py`: the hard filters, then the score from Claude
+- `collector/db.py`: what's stored in `data/jobs.db`
+- `collector/firebase.py`: what's sent to Firebase, under `jobs`
+- `docs/`: the website. GitHub Pages serves this folder
+
+City list: [GeoNames](https://www.geonames.org), CC BY 4.0. Font: Schibsted Grotesk, OFL.
